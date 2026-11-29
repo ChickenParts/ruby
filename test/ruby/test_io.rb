@@ -114,6 +114,14 @@ class TestIO < Test::Unit::TestCase
     ].each{|thr| thr.join}
   end
 
+  if /\Ai[3-6]86-msdos\z/ =~ RUBY_PLATFORM
+    def test_null_device
+      assert_equal("NUL", File::NULL)
+      assert_equal(File::NULL, IO::NULL)
+      File.open(IO::NULL, "w") {|f| assert_equal(7, f.write("discard"))}
+    end
+  end
+
   def test_binmode_pipe
     EnvUtil.with_default_internal(Encoding::UTF_8) do
       EnvUtil.with_default_external(Encoding::UTF_8) do

@@ -6723,7 +6723,7 @@ rb_find_file(VALUE path)
 } while(false)
 
 const char ruby_null_device[] =
-#if defined DOSISH
+#if defined DOSISH || defined RUBY_DOS32
     "NUL"
 #elif defined AMIGA || defined __amigaos__
     "NIL"

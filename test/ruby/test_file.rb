@@ -261,6 +261,73 @@ class TestFile < Test::Unit::TestCase
     }
   end
 
+  if /\Ai[3-6]86-msdos\z/ =~ RUBY_PLATFORM
+    def with_dos32_realpath_tree
+      suffix = 0
+      root = File.join(Dir.pwd, "R#{Process.pid}")
+      loop do
+        begin
+          Dir.mkdir(root)
+          break
+        rescue Errno::EEXIST
+          suffix += 1
+          root = File.join(Dir.pwd, "R#{Process.pid}#{suffix}")
+        end
+      end
+      subdir = File.join(root, 'SUB')
+      files = []
+      subdir_created = false
+      begin
+        Dir.mkdir(subdir)
+        subdir_created = true
+        yield root, subdir, files
+      ensure
+        files.reverse_each do |path|
+          File.unlink(path)
+        rescue Errno::ENOENT
+        end
+        Dir.rmdir(subdir) if subdir_created
+        Dir.rmdir(root)
+      end
+    end
+
+    def test_realpath_dos32_drive_path_with_basedir
+      with_dos32_realpath_tree {|tmpdir, subdir, files|
+        path = File.join(subdir, 'FILE.TXT')
+        File.write(path, '')
+        files << path
+        realdir = File.realpath(tmpdir)
+        expected = File.realpath(path)
+
+        assert_equal(expected, File.realpath(path, realdir))
+        assert_equal(expected, File.realpath(path, subdir))
+
+        rooted_path = path.sub(/\A[A-Za-z]:/, '').tr('/', '\\')
+        drive_root = "#{realdir[0, 2]}/"
+        assert_equal(expected, File.realpath(rooted_path, drive_root))
+        assert_equal(expected, File.realpath(rooted_path))
+
+        relative_path = File.join('SUB', 'FILE.TXT')
+        assert_equal(expected, File.realpath(relative_path, realdir))
+        assert_equal(expected, Dir.chdir(realdir) {File.realpath(relative_path)})
+      }
+    end
+
+    def test_realpath_dos32_rejects_file_parent_component
+      with_dos32_realpath_tree {|tmpdir, subdir, files|
+        file = File.join(subdir, 'FILE.TXT')
+        target = File.join(subdir, 'EXIST.TXT')
+        File.write(file, '')
+        File.write(target, '')
+        files.concat([file, target])
+
+        assert_raise(Errno::ENOTDIR) do
+          File.realpath(File.join(file, '..', 'EXIST.TXT'))
+        end
+      }
+    end
+  end
+
   def test_realpath_encoding
     fsenc = Encoding.find("filesystem")
     nonascii = "\u{0391 0410 0531 10A0 05d0 2C00 3042}"

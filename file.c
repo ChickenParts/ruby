@@ -4718,7 +4718,11 @@ rb_check_realpath_internal(VALUE basedir, VALUE path, rb_encoding *origenc, enum
     }
 
     unresolved_path = rb_str_dup_frozen(path);
-    if (*RSTRING_PTR(unresolved_path) != '/' && !NIL_P(basedir)) {
+    if (*RSTRING_PTR(unresolved_path) != '/' && !NIL_P(basedir)
+#ifdef RUBY_DOS32
+        && !rb_is_absolute_path(RSTRING_PTR(unresolved_path))
+#endif
+       ) {
         unresolved_path = rb_file_join(rb_assoc_new(basedir, unresolved_path));
     }
     if (origenc) unresolved_path = TO_OSPATH(unresolved_path);
@@ -4731,9 +4735,12 @@ rb_check_realpath_internal(VALUE basedir, VALUE path, rb_encoding *origenc, enum
            returning ENOTDIR in that case.
            glibc realpath(3) can also return ENOENT for paths that exist,
            such as /dev/fd/5.
-           Fallback to the emulated approach in either of those cases. */
+           Fall back for ENOTDIR on other platforms; DOS32 must preserve its
+           native ENOTDIR for a non-directory path component. */
         if (errno == ENOTSUP ||
+#if !defined(RUBY_DOS32)
             errno == ENOTDIR ||
+#endif
             (errno == ENOENT && rb_file_exist_p(0, unresolved_path))) {
             return rb_check_realpath_emulate(basedir, path, origenc, mode);
 

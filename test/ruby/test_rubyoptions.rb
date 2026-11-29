@@ -47,6 +47,44 @@ class TestRubyOptions < Test::Unit::TestCase
     assert_in_out_err([], "", [], [])
   end
 
+  if /\Ai[3-6]86-msdos\z/ =~ RUBY_PLATFORM
+    def test_dos32_rubylib_uses_semicolons
+      Dir.mktmpdir("ruby-dos32-rubylib") do |dir|
+        first = File.join(dir, "first")
+        second = File.join(dir, "second")
+        Dir.mkdir(first)
+        Dir.mkdir(second)
+        File.write(File.join(second, "dos32_rubylib_probe.rb"),
+                   "puts :dos32_rubylib_probe_found\n")
+
+        env = {
+          "RUBYLIB" => [first, second].join(File::PATH_SEPARATOR),
+          "RUBYOPT" => nil,
+        }
+        assert_in_out_err([env, "-e", "require 'dos32_rubylib_probe'"], "",
+                          ["dos32_rubylib_probe_found"], [])
+      end
+    end
+
+    def test_dos32_path_uses_semicolons
+      Dir.mktmpdir("ruby-dos32-path") do |dir|
+        first = File.join(dir, "first")
+        second = File.join(dir, "second")
+        Dir.mkdir(first)
+        Dir.mkdir(second)
+        File.write(File.join(second, "dos32_path_probe.rb"),
+                   "puts :dos32_path_probe_found\n")
+
+        env = {
+          "PATH" => [first, second].join(File::PATH_SEPARATOR),
+          "RUBYOPT" => nil,
+        }
+        assert_in_out_err([env, "-S", "dos32_path_probe.rb"], "",
+                          ["dos32_path_probe_found"], [])
+      end
+    end
+  end
+
   def test_usage
     assert_in_out_err(%w(-h)) do |r, e|
       assert_operator(r.size, :<=, 25)

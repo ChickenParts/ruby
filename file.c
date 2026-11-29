@@ -177,6 +177,9 @@ typedef struct timespec stat_timestamp;
 #include "internal/process.h"
 #include "internal/thread.h"
 #include "internal/vm.h"
+#ifdef RUBY_DOS32
+# include <dos32/filesystem.h>
+#endif
 #include "ruby/encoding.h"
 #include "ruby/thread.h"
 #include "ruby/util.h"
@@ -3518,10 +3521,13 @@ rb_file_s_umask(int argc, VALUE *argv, VALUE _)
 #define DOSISH_UNC
 #define DOSISH_DRIVE_LETTER
 #define FILE_ALT_SEPARATOR '\\'
+#elif defined RUBY_DOS32
+#define DOSISH_DRIVE_LETTER
+#define FILE_ALT_SEPARATOR '\\'
 #endif
 #ifdef FILE_ALT_SEPARATOR
 #define isdirsep(x) ((x) == '/' || (x) == FILE_ALT_SEPARATOR)
-# ifdef DOSISH
+# if defined(DOSISH) || defined(RUBY_DOS32)
 static const char file_alt_separator[] = {FILE_ALT_SEPARATOR, '\0'};
 # endif
 #else
@@ -3582,12 +3588,24 @@ static char*
 getcwdofdrv(int drv)
 {
     char drive[4];
-    char *drvcwd, *oldcwd;
+    char *drvcwd;
+#ifndef RUBY_DOS32
+    char *oldcwd;
+#endif
 
     drive[0] = drv;
     drive[1] = ':';
     drive[2] = '\0';
 
+#ifdef RUBY_DOS32
+    drvcwd = ALLOC_N(char, MAXPATHLEN);
+    if (!dos32_getdcwd((unsigned)(TOUPPER(drv) - 'A' + 1), drvcwd, MAXPATHLEN)) {
+        xfree(drvcwd);
+        /* Preserve the existing fallback for drives without a current directory. */
+        drvcwd = strdup(drive);
+    }
+    return drvcwd;
+#else
     /* the only way that I know to get the current directory
        of a particular drive is to change chdir() to that drive,
        so save the old cwd before chdir()
@@ -3603,6 +3621,7 @@ getcwdofdrv(int drv)
         drvcwd = strdup(drive);
     }
     return drvcwd;
+#endif
 }
 
 static inline int
@@ -3800,7 +3819,7 @@ static VALUE
 copy_home_path(VALUE result, const char *dir)
 {
     char *buf;
-#if defined DOSISH || defined __CYGWIN__
+#if defined DOSISH || defined __CYGWIN__ || defined RUBY_DOS32
     char *p, *bend;
     rb_encoding *enc;
 #endif
@@ -3812,7 +3831,7 @@ copy_home_path(VALUE result, const char *dir)
     memcpy(buf = RSTRING_PTR(result), dir, dirlen);
     encidx = rb_filesystem_encindex();
     rb_enc_associate_index(result, encidx);
-#if defined DOSISH || defined __CYGWIN__
+#if defined DOSISH || defined __CYGWIN__ || defined RUBY_DOS32
     enc = rb_enc_from_index(encidx);
     for (bend = (p = buf) + dirlen; p < bend; Inc(p, bend, enc)) {
         if (*p == '\\') {
@@ -3928,6 +3947,13 @@ append_fspath(VALUE result, VALUE fname, char *dir, rb_encoding **enc, rb_encodi
     char *buf, *cwdp = dir;
     VALUE dirname = Qnil;
     size_t dirlen = strlen(dir), buflen = rb_str_capacity(result);
+
+#ifdef RUBY_DOS32
+    char *end = dir + dirlen;
+    for (char *p = dir; p < end; Inc(p, end, fsenc)) {
+        if (*p == '\\') *p = '/';
+    }
+#endif
 
     if (NORMALIZE_UTF8PATH || *enc != fsenc) {
         dirname = ospath_new(dir, dirlen, fsenc);
@@ -4054,7 +4080,7 @@ rb_file_expand_path_internal(VALUE fname, VALUE dname, int abs_mode, int long_na
             BUFINIT();
             p = e;
         }
-#if defined DOSISH || defined __CYGWIN__
+#if defined DOSISH || defined __CYGWIN__ || defined RUBY_DOS32
         if (isdirsep(*s)) {
             /* specified full path, but not drive letter nor UNC */
             /* we need to get the drive letter or UNC share name */
@@ -4117,7 +4143,7 @@ rb_file_expand_path_internal(VALUE fname, VALUE dname, int abs_mode, int long_na
 #endif /* USE_NTFS */
                     break;
                   case '/':
-#if defined DOSISH || defined __CYGWIN__
+#if defined DOSISH || defined __CYGWIN__ || defined RUBY_DOS32
                   case '\\':
 #endif
                     b = ++s;
@@ -4142,7 +4168,7 @@ rb_file_expand_path_internal(VALUE fname, VALUE dname, int abs_mode, int long_na
 #endif /* USE_NTFS */
             break;
           case '/':
-#if defined DOSISH || defined __CYGWIN__
+#if defined DOSISH || defined __CYGWIN__ || defined RUBY_DOS32
           case '\\':
 #endif
             if (s > b) {
@@ -6503,7 +6529,7 @@ rb_is_absolute_path(const char *path)
 #ifdef DOSISH_UNC
     if (isdirsep(path[0]) && isdirsep(path[1])) return 1;
 #endif
-#ifndef DOSISH
+#if !defined(DOSISH) && !defined(RUBY_DOS32)
     if (path[0] == '/') return 1;
 #endif
     return 0;
@@ -7587,7 +7613,7 @@ Init_File(void)
     rb_define_singleton_method(rb_cFile, "split",  rb_file_s_split, 1);
     rb_define_singleton_method(rb_cFile, "join",   rb_file_s_join, -2);
 
-#ifdef DOSISH
+#if defined(DOSISH) || defined(RUBY_DOS32)
     /* platform specific alternative separator */
     rb_define_const(rb_cFile, "ALT_SEPARATOR", rb_obj_freeze(rb_usascii_str_new2(file_alt_separator)));
 #else

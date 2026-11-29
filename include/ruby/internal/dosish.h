@@ -24,6 +24,10 @@
 #undef _WIN32
 #endif
 
+#if defined(__MSDOS__) && defined(__i386__) && !defined(__IA16__) && !defined(__DJGPP__)
+#define RUBY_DOS32 1
+#endif
+
 #if defined(_WIN32)
 /*
   DOSISH mean MS-Windows style filesystem.
@@ -39,7 +43,7 @@
 #endif
 
 /** The delimiter of `PATH` environment variable. */
-#if defined(DOSISH)
+#if defined(DOSISH) || defined(RUBY_DOS32)
 #define PATH_SEP ";"
 #else
 #define PATH_SEP ":"

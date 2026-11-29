@@ -22,6 +22,7 @@ class TestPath < Test::Unit::TestCase
     assert_equal("/a/b", File.dirname("/a/b/c"))
     assert_equal("/a", File.dirname("/a/b/"))
     assert_equal("/a", File.dirname("/a/b///"))
+    dos32 = /\Ai[3-6]86-msdos\z/ =~ RUBY_PLATFORM
     case Dir.pwd
     when %r'\A\w:'
       assert_match(/\A\w:\/\z/, File.expand_path(".", "/"))
@@ -36,19 +37,48 @@ class TestPath < Test::Unit::TestCase
       assert_equal("/sub", File.expand_path("sub", "/"))
     end
     if dosish
-      assert_equal("//127.0.0.1/share", File.expand_path("/", "//127.0.0.1/share/sub"))
-      assert_equal("//127.0.0.1/share/dir", File.expand_path("/dir", "//127.0.0.1/share/sub"))
+      unless dos32
+        assert_equal("//127.0.0.1/share", File.expand_path("/", "//127.0.0.1/share/sub"))
+        assert_equal("//127.0.0.1/share/dir", File.expand_path("/dir", "//127.0.0.1/share/sub"))
+      end
       assert_equal("z:/", File.expand_path("/", "z:/sub"))
       assert_equal("z:/dir", File.expand_path("/dir", "z:/sub"))
     end
-    assert_equal("//", File.expand_path(".", "//"))
-    assert_equal("//sub", File.expand_path("sub", "//"))
+    unless dos32
+      assert_equal("//", File.expand_path(".", "//"))
+      assert_equal("//sub", File.expand_path("sub", "//"))
 
-    assert_equal("//127.0.0.1/\u3042", File.expand_path("\u3042", "//127.0.0.1"))
+      assert_equal("//127.0.0.1/\u3042", File.expand_path("\u3042", "//127.0.0.1"))
+    end
+  end
+
+  if /\Ai[3-6]86-msdos\z/ =~ RUBY_PLATFORM
+    def test_dos32_drive_and_rooted_paths
+      cwd = File.expand_path(".")
+      drive = cwd[0, 2]
+      process_cwd = Dir.pwd
+      assert_match(/\A[a-z]:\/\z/i, File.expand_path("/"))
+      assert_equal("\\", File::ALT_SEPARATOR)
+      assert_equal(";", File::PATH_SEPARATOR)
+
+      assert_equal("#{drive}/", File.expand_path("/"))
+      assert_equal("#{drive}/", File.expand_path("\\"))
+      assert_equal("#{drive}/rooted/file", File.expand_path("/rooted/file"))
+      assert_equal("#{drive}/rooted/file", File.expand_path("\\rooted\\file"))
+      assert_equal("#{drive}/one/two", File.expand_path("#{drive}/one/two"))
+      assert_equal("#{drive}/one/two", File.expand_path("#{drive}\\one\\two"))
+      assert_equal("#{drive}/base/child", File.expand_path("#{drive}child", "#{drive}/base"))
+
+      cwd = cwd.sub(/\/+\z/, "")
+      assert_equal("#{cwd}/child", File.expand_path("#{drive}child"))
+      assert_equal(process_cwd, Dir.pwd)
+      assert_equal("#{drive}/server/share", File.expand_path("//server/share"))
+      assert_equal("#{drive}/server/share", File.expand_path("\\\\server\\share"))
+    end
   end
 
   def test_dirname
-    if /(bcc|ms)win\d|mingw|cygwin|emx/ =~ RUBY_PLATFORM
+    if /(bcc|ms)win\d|mingw|cygwin|emx|\Ai[3-6]86-msdos\z/ =~ RUBY_PLATFORM
       # DOSISH_DRIVE_LETTER
       assert_equal('C:.', File.dirname('C:'))
       assert_equal('C:.', File.dirname('C:a'))
@@ -138,7 +168,7 @@ class TestPath < Test::Unit::TestCase
   end
 
   def test_basename
-    if /(bcc|ms)win\d|mingw|cygwin|emx/ =~ RUBY_PLATFORM
+    if /(bcc|ms)win\d|mingw|cygwin|emx|\Ai[3-6]86-msdos\z/ =~ RUBY_PLATFORM
       # DOSISH_DRIVE_LETTER
       assert_equal('', File.basename('C:'))
       assert_equal('a', File.basename('C:a'))

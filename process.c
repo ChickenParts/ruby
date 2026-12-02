@@ -4603,6 +4603,9 @@ rb_spawn_process(struct rb_execarg *eargp, char *errmsg, size_t errmsg_buflen)
 }
 
 struct spawn_args {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    rb_pid_t result;
+#endif
     VALUE execarg;
     struct {
         char *ptr;
@@ -4617,8 +4620,15 @@ do_spawn_process(VALUE arg)
 
     rb_execarg_parent_start1(argp->execarg);
 
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    /* A DWORD process ID needs 64 signed bits, but VALUE is only 32 bits. */
+    argp->result = rb_spawn_process(rb_execarg_get(argp->execarg),
+                                   argp->errmsg.ptr, argp->errmsg.buflen);
+    return Qnil;
+#else
     return (VALUE)rb_spawn_process(rb_execarg_get(argp->execarg),
                                    argp->errmsg.ptr, argp->errmsg.buflen);
+#endif
 }
 
 NOINLINE(static rb_pid_t
@@ -4633,9 +4643,14 @@ rb_execarg_spawn(VALUE execarg_obj, char *errmsg, size_t errmsg_buflen)
     args.errmsg.ptr = errmsg;
     args.errmsg.buflen = errmsg_buflen;
 
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    rb_ensure(do_spawn_process, (VALUE)&args, execarg_parent_end, execarg_obj);
+    return args.result;
+#else
     rb_pid_t r = (rb_pid_t)rb_ensure(do_spawn_process, (VALUE)&args,
                                      execarg_parent_end, execarg_obj);
     return r;
+#endif
 }
 
 static rb_pid_t

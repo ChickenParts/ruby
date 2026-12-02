@@ -1,0 +1,10 @@
+rule zlib_deps
+  command = ninja -C full/deps zlib-ext
+build full/deps/obj/zlib-ext.o full/deps/lib/libchicago-zlib.a: zlib_deps src/ext/zlib/zlib.c full/deps/build.ninja | full/ruby/config.h
+rule psych_ext
+  command = ninja -C full/deps -f psych.ninja psych.dll && cp full/deps/psych.dll full/psych.so
+build full/psych.so: psych_ext full/deps/psych.ninja full/libmsvcrt-ruby400.a full/ruby/config.h
+rule standard_package
+  command = ruby full/package.rb && touch $out
+build full/package/.ready: standard_package full/RUBY.EXE full/MSVCRT-RUBY400.DLL full/psych.so full/monitor.so full/stringio.so full/digest.so full/sha2.so full/zlib.so full/date_core.so config/rbconfig.rb full/package.rb src/lib/rubygems/security.rb
+build full-package: phony full/package/.ready

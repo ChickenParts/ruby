@@ -1,0 +1,36 @@
+root = @ROOT@
+src = $root/src
+config = $root/config
+yaml = libyaml-src/yaml-0.2.5
+cc = @LLVM_BIN@/clang
+link = @LLVM_BIN@/lld-link
+ruby_import = $root/full/libmsvcrt-ruby400.a
+msvcrt_import = @ROOT@/inputs/libmsvcrt.a
+rule cc
+  command = $cc --target=i386-w64-windows-gnu --sysroot=@MINGW_SYSROOT@ -march=i386 -mno-sse -mno-sse2 -std=gnu23 -Os -fno-stack-protector -D_WIN32_WINNT=0x0600 -D__MINGW_USE_VC2005_COMPAT -D__USE_MINGW_ANSI_STDIO=0 -I$root/full -I$config -I$config/.ext/include/i386-mingw32 -I$src/include -I$src/ext/psych -I$yaml/include -MMD -MF $out.d -c $in -o $out
+  depfile = $out.d
+  deps = gcc
+rule yaml_cc
+  command = $cc --target=i386-w64-windows-gnu --sysroot=@MINGW_SYSROOT@ -march=i386 -mno-sse -mno-sse2 -std=gnu23 -Oz -ffunction-sections -fdata-sections -fno-stack-protector -D_WIN32_WINNT=0x0600 -DYAML_DECLARE_STATIC -DHAVE_CONFIG_H=0 -DYAML_VERSION_MAJOR=0 -DYAML_VERSION_MINOR=2 -DYAML_VERSION_PATCH=5 -DYAML_VERSION_STRING='"0.2.5"' -I$yaml/include -I$yaml/src -MMD -MF $out.d -c $in -o $out
+  depfile = $out.d
+  deps = gcc
+rule archive
+  command = @LLVM_BIN@/llvm-ar rcs $out $in
+rule psych_link
+  command = $link /lldmingw /machine:x86 /dll /noentry /nodefaultlib /safeseh:no /osversion:4.0 /subsystem:windows,4.0 /alternatename:_strdup=__strdup /out:$out $in $ruby_import $msvcrt_import
+build obj/yaml-api.obj: yaml_cc $yaml/src/api.c
+build obj/yaml-dumper.obj: yaml_cc $yaml/src/dumper.c
+build obj/yaml-emitter.obj: yaml_cc $yaml/src/emitter.c
+build obj/yaml-loader.obj: yaml_cc $yaml/src/loader.c
+build obj/yaml-parser.obj: yaml_cc $yaml/src/parser.c
+build obj/yaml-reader.obj: yaml_cc $yaml/src/reader.c
+build obj/yaml-scanner.obj: yaml_cc $yaml/src/scanner.c
+build obj/yaml-writer.obj: yaml_cc $yaml/src/writer.c
+build lib/libchicago-libyaml.a: archive obj/yaml-api.obj obj/yaml-dumper.obj obj/yaml-emitter.obj obj/yaml-loader.obj obj/yaml-parser.obj obj/yaml-reader.obj obj/yaml-scanner.obj obj/yaml-writer.obj
+build obj/psych.obj: cc $src/ext/psych/psych.c
+build obj/psych-emitter.obj: cc $src/ext/psych/psych_emitter.c
+build obj/psych-parser.obj: cc $src/ext/psych/psych_parser.c
+build obj/psych-to-ruby.obj: cc $src/ext/psych/psych_to_ruby.c
+build obj/psych-yaml-tree.obj: cc $src/ext/psych/psych_yaml_tree.c
+build psych.dll: psych_link obj/psych.obj obj/psych-emitter.obj obj/psych-parser.obj obj/psych-to-ruby.obj obj/psych-yaml-tree.obj lib/libchicago-libyaml.a | $ruby_import $msvcrt_import
+build all: phony lib/libchicago-libyaml.a psych.dll

@@ -1,0 +1,11 @@
+root = @ROOT@
+cc = @LLVM_BIN@/clang
+link = @LLVM_BIN@/lld-link
+ruby_import = full/libmsvcrt-ruby400.a
+rule ext_cc
+  command = $cc --target=i386-w64-windows-gnu --sysroot=@MINGW_SYSROOT@ -march=i386 -mno-sse -mno-sse2 -std=gnu23 -Os -fno-stack-protector -D_WIN32_WINNT=0x0600 -D__MINGW_USE_VC2005_COMPAT -D__USE_MINGW_ANSI_STDIO=0 -I$root/full -I$root/config -I$root/config/.ext/include/i386-mingw32 -I$root/src/include -c $in -o $out
+rule ext_link
+  command = $link /lldmingw /machine:x86 /dll /noentry /nodefaultlib /safeseh:no /osversion:4.0 /subsystem:windows,4.0 /out:$out $in $ruby_import
+build fullobj/chiprobe.obj: ext_cc full/chiprobe.c | full/ruby/config.h
+build full/chiprobe.so: ext_link fullobj/chiprobe.obj | $ruby_import
+build native-extension: phony full/chiprobe.so

@@ -1,0 +1,9 @@
+cc = i686-w64-mingw32-gcc -march=i386 -mno-sse -mno-sse2 -std=gnu23 -Os -ffunction-sections -fdata-sections -fno-stack-protector -fno-builtin -D_WIN32_WINNT=0x0400 -DRUBY_CHICAGO_BOOTSTRAP=1 -D__MINGW_USE_VC2005_COMPAT -D__USE_MINGW_ANSI_STDIO=0 -I@ROOT@/config -I@ROOT@/config/.ext/include/i386-mingw32 -I@ROOT@/src/include -I@ROOT@/src -I@ROOT@/src/prism -I@ROOT@/src/prism/include
+rule cc
+  command = $cc -c $in -o $out
+rule ar
+  command = @LLVM_BIN@/llvm-ar rcs $out $in
+build build/erf.obj: cc src/erf.c
+build build/acosh.obj: cc src/acosh.c
+build build/tgamma.obj: cc src/tgamma.c
+build build/libchicago-ruby-math386.a: ar build/erf.obj build/acosh.obj build/tgamma.obj

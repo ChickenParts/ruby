@@ -1,0 +1,38 @@
+root = @ROOT@
+cc = i686-w64-mingw32-gcc
+ar = i686-w64-mingw32-ar
+ruby_src = @ROOT@/src
+ruby_config = @ROOT@/config
+zsrc = zlib-1.3.1
+cflags = -march=i386 -mno-sse -mno-sse2 -std=gnu23 -Os -g -ffunction-sections -fdata-sections -fno-stack-protector -fno-strict-overflow -D_WIN32_WINNT=0x0400
+rule zcc
+  command = $cc $cflags -I$zsrc -MMD -MF $out.d -c $in -o $out
+  depfile = $out.d
+  deps = gcc
+rule extcc
+  command = $cc $cflags -DHAVE_ZLIB_H -DHAVE_CRC32_COMBINE -DHAVE_ADLER32_COMBINE -DHAVE_TYPE_Z_CRC_T -DHAVE_CRC32_Z -DHAVE_ADLER32_Z -DHAVE_ZLIB_SIZE_T_FUNCS -DOS_CODE=OS_WIN32 -I$zsrc -I$root/full -I$ruby_config -I$ruby_config/.ext/include/i386-mingw32 -I$ruby_src/include -I$ruby_src -MMD -MF $out.d -c $in -o $out
+  depfile = $out.d
+  deps = gcc
+rule archive
+  command = $ar rcs $out $in
+  description = Archive $out
+build obj/adler32.o: zcc $zsrc/adler32.c
+build obj/compress.o: zcc $zsrc/compress.c
+build obj/crc32.o: zcc $zsrc/crc32.c
+build obj/deflate.o: zcc $zsrc/deflate.c
+build obj/gzclose.o: zcc $zsrc/gzclose.c
+build obj/gzlib.o: zcc $zsrc/gzlib.c
+build obj/gzread.o: zcc $zsrc/gzread.c
+build obj/gzwrite.o: zcc $zsrc/gzwrite.c
+build obj/infback.o: zcc $zsrc/infback.c
+build obj/inffast.o: zcc $zsrc/inffast.c
+build obj/inflate.o: zcc $zsrc/inflate.c
+build obj/inftrees.o: zcc $zsrc/inftrees.c
+build obj/trees.o: zcc $zsrc/trees.c
+build obj/uncompr.o: zcc $zsrc/uncompr.c
+build obj/zutil.o: zcc $zsrc/zutil.c
+build lib/libchicago-zlib.a: archive obj/adler32.o obj/compress.o obj/crc32.o obj/deflate.o obj/gzclose.o obj/gzlib.o obj/gzread.o obj/gzwrite.o obj/infback.o obj/inffast.o obj/inflate.o obj/inftrees.o obj/trees.o obj/uncompr.o obj/zutil.o
+build obj/zlib-ext.o: extcc $ruby_src/ext/zlib/zlib.c
+build zlib-ext: phony obj/zlib-ext.o lib/libchicago-zlib.a
+build all: phony zlib-ext
+default all

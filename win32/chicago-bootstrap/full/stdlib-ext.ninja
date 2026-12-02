@@ -1,0 +1,43 @@
+legacy_sdk = @ROOT@/inputs
+ruby_includes = -Ifull -Iconfig -Iconfig/.ext/include/i386-mingw32 -Isrc/include -Isrc
+ruby_core = full/libmsvcrt-ruby400.a
+rule stdlib_cc
+  command = i686-w64-mingw32-gcc -std=gnu23 -Os -march=i386 -mno-sse -mno-sse2 -ffunction-sections -fdata-sections -fno-stack-protector -D_WIN32_WINNT=0x0600 -D__MINGW_USE_VC2005_COMPAT -D__USE_MINGW_ANSI_STDIO=0 $ruby_includes $extra -MMD -MF $out.d -c $in -o $out
+  depfile = $out.d
+  deps = gcc
+rule stdlib_link
+  command = @LLVM_BIN@/lld-link /lldmingw /machine:x86 /dll /noentry /base:$image_base /nodefaultlib /safeseh:no /osversion:4.0 /subsystem:windows,4.0 /opt:ref /out:$out /export:$init /alternatename:__time32=_time $in $ruby_core $legacy_sdk/libkernel32.a $legacy_sdk/libmsvcrt.a $extra_link
+build fullobj/digest.o: stdlib_cc src/ext/digest/digest.c | full/ruby/config.h
+  extra = -DHAVE_RB_EXT_RESOLVE_SYMBOL=1 -DHAVE_RB_EXT_RACTOR_SAFE=1
+build fullobj/sha2.o: stdlib_cc src/ext/digest/sha2/sha2.c | full/ruby/config.h
+build fullobj/sha2init.o: stdlib_cc src/ext/digest/sha2/sha2init.c | full/ruby/config.h
+  extra = -DHAVE_RB_EXT_RESOLVE_SYMBOL=1
+build fullobj/stringio.o: stdlib_cc src/ext/stringio/stringio.c | full/ruby/config.h
+  extra = -DHAVE_TYPE_RB_IO_MODE_T=1 -DHAVE_RB_EXT_RACTOR_SAFE=1
+build full/stringio.so: stdlib_link fullobj/stringio.o | $ruby_core
+  init = Init_stringio
+  image_base = 0x12000000
+build full/digest.so: stdlib_link fullobj/digest.o | $ruby_core
+  init = Init_digest /export:rb_digest_wrap_metadata
+  image_base = 0x12100000
+build full/sha2.so: stdlib_link fullobj/sha2.o fullobj/sha2init.o | $ruby_core
+  init = Init_sha2
+  image_base = 0x12200000
+build full/zlib.so: stdlib_link full/deps/obj/zlib-ext.o full/deps/lib/libchicago-zlib.a | $ruby_core
+  init = Init_zlib
+  image_base = 0x12300000
+build fullobj/monitor.o: stdlib_cc src/ext/monitor/monitor.c | full/ruby/config.h
+build full/monitor.so: stdlib_link fullobj/monitor.o | $ruby_core
+  init = Init_monitor
+  image_base = 0x12400000
+build gem-extensions: phony full/monitor.so full/stringio.so full/digest.so full/sha2.so full/zlib.so full/date_core.so
+build fullobj/date-core.o: stdlib_cc src/ext/date/date_core.c | full/ruby/config.h
+  extra = -DHAVE_RB_CATEGORY_WARN=1
+build fullobj/date-parse.o: stdlib_cc src/ext/date/date_parse.c | full/ruby/config.h
+build fullobj/date-strftime.o: stdlib_cc src/ext/date/date_strftime.c | full/ruby/config.h
+build fullobj/date-strptime.o: stdlib_cc src/ext/date/date_strptime.c | full/ruby/config.h
+build fullobj/date-compat.o: stdlib_cc full/date-compat.c | full/ruby/config.h
+build full/date_core.so: stdlib_link fullobj/date-core.o fullobj/date-parse.o fullobj/date-strftime.o fullobj/date-strptime.o fullobj/date-compat.o | $ruby_core
+  init = Init_date_core
+  extra_link = /alternatename:_tzset=__tzset @ROOT@/inputs/libclang_rt.builtins-i386.a
+  image_base = 0x12500000

@@ -1,0 +1,4 @@
+LIBRARY ADVAPI32.DLL
+EXPORTS
+  GetUserNameW@8
+  GetUserNameA@8

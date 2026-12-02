@@ -1,0 +1,29 @@
+rule host
+  command = cc -Wall -Wextra -Werror test.c alloc.c -o $out
+rule run
+  command = ./test && touch $out
+rule coff
+  command = clang --target=i386-w64-windows-gnu -march=i386 -Oz -Wall -Wextra -Werror -c $in -o $out
+build test: host test.c alloc.c
+build test.pass: run test
+build alloc.obj: coff alloc.c
+build check: phony test.pass alloc.obj
+default check
+rule timehost
+  command = cc -D_POSIX_C_SOURCE=200809L -Wall -Wextra -Werror time_test.c time_utc.c -o $out
+build timetest: timehost time_test.c time_utc.c
+build timetest.pass: run timetest
+rule mingwtime
+  command = i686-w64-mingw32-gcc -march=i386 -Os -Wall -Wextra -Werror -c $in -o $out
+build time_utc.obj: mingwtime time_utc.c
+rule abihost
+  command = cc -DCHICAGO_TIME_HOST -Wall -Wextra -Werror abi_test.c time_abi.c -o $out
+build abitest: abihost abi_test.c time_abi.c
+build time_abi.obj: mingwtime time_abi.c
+rule runutc
+  command = ./timetest && touch $out
+rule runabi
+  command = ./abitest && touch $out
+build utc.pass: runutc timetest
+build abi.pass: runabi abitest
+build verify: phony check time_utc.obj time_abi.obj utc.pass abi.pass

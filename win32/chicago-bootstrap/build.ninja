@@ -1,0 +1,33 @@
+rule configure
+  command = cd config && env CC='i686-w64-mingw32-gcc -march=i386 -mno-sse -mno-sse2' CXX='i686-w64-mingw32-g++ -march=i386 -mno-sse -mno-sse2' AR=i686-w64-mingw32-ar RANLIB=i686-w64-mingw32-ranlib PKG_CONFIG_LIBDIR=/nonexistent ../src/configure --host=i686-w64-mingw32 --build=x86_64-pc-linux-gnu --with-baseruby=ruby --disable-install-doc --disable-yjit --disable-zjit --disable-shared --disable-jit-support --without-gmp --without-valgrind --with-out-ext='+'
+  pool = console
+build config/config.status config/.ext/include/i386-mingw32/ruby/config.h: configure src/configure
+build configure: phony config/config.status
+
+include objects.ninja
+include full/objects.ninja
+include full/ext.ninja
+include full/stdlib-ext.ninja
+include full/dep-build.ninja
+
+rule imports
+  command = @LLVM_BIN@/llvm-dlltool -m i386 -k -d $in -l $out
+build ADVAPI32.lib: imports ADVAPI32.def
+build SHELL32.lib: imports SHELL32.def
+build USER32.lib: imports USER32.def
+build WS2_32.lib: imports WS2_32.def
+
+rule subninja
+  restat = 1
+  command = ninja -C $dir $target
+build math-bundled/build/libchicago-ruby-math386.a: subninja math-bundled/build.ninja math-bundled/src/acosh.c math-bundled/src/erf.c math-bundled/src/tgamma.c | config/verconf.h
+  dir = math-bundled
+  target = build/libchicago-ruby-math386.a
+build math-diagnostic/libchicago-math386.a: subninja math-diagnostic/build.ninja
+  dir = math-diagnostic
+  target = libchicago-math386.a
+build runtime-abi/alloc.obj runtime-abi/time_abi.obj runtime-abi/time_utc.obj: subninja runtime-abi/build.ninja runtime-abi/alloc.c runtime-abi/time_abi.c runtime-abi/time_utc.c
+  dir = runtime-abi
+  target = alloc.obj time_abi.obj time_utc.obj
+
+default full-package

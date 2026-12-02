@@ -1,0 +1,11 @@
+/alternatename:_umask=__umask
+/alternatename:_setmode=__setmode
+/alternatename:_eof=__eof
+/alternatename:_fileno=__fileno
+/alternatename:_dup=__dup
+/alternatename:_dup2=__dup2
+/alternatename:_hypot=__hypot
+/alternatename:_tzset=__tzset
+/alternatename:_strnicmp=__strnicmp
+/alternatename:_wcsdup=__wcsdup
+/alternatename:_nextafter=__nextafter

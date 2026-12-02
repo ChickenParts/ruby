@@ -1,0 +1,13 @@
+source = @LLVM_SRC@/libc
+includes = -I$source -isystem @LIBC_HEADERS@
+cc = @LLVM_BIN@/clang++ --target=i386-w64-windows-gnu --sysroot=@MINGW_SYSROOT@ -march=i386 -mno-sse -mno-sse2 -O2 -Os -std=gnu++17 -ffunction-sections -fdata-sections -fno-builtin -fno-exceptions -fno-rtti -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-stack-protector -DLIBC_NAMESPACE=__llvm_libc_24_0_0_git -DLIBC_COPT_PUBLIC_PACKAGING $includes -c $in -o $out
+rule compile_libc
+  command = @LLVM_BIN@/clang++ --target=i386-w64-windows-gnu --sysroot=@MINGW_SYSROOT@ -march=i386 -mno-sse -mno-sse2 -O2 -Os -std=gnu++17 -ffunction-sections -fdata-sections -fno-builtin -fno-exceptions -fno-rtti -fno-unwind-tables -fno-asynchronous-unwind-tables -fno-stack-protector -DLIBC_NAMESPACE=__llvm_libc_24_0_0_git -DLIBC_COPT_PUBLIC_PACKAGING -I@LLVM_SRC@/libc -isystem @LIBC_HEADERS@ -c $in -o $out
+rule archive
+  command = @LLVM_BIN@/llvm-ar rcs $out $in
+build cbrt.obj: compile_libc @LLVM_SRC@/libc/src/math/generic/cbrt.cpp
+build expm1.obj: compile_libc @LLVM_SRC@/libc/src/math/generic/expm1.cpp
+build hypot.obj: compile_libc @LLVM_SRC@/libc/src/math/generic/hypot.cpp
+build nextafter.obj: compile_libc @LLVM_SRC@/libc/src/math/generic/nextafter.cpp
+build sincos.obj: compile_libc @LLVM_SRC@/libc/src/math/generic/sincos.cpp
+build libchicago-math386.a: archive cbrt.obj expm1.obj hypot.obj nextafter.obj sincos.obj

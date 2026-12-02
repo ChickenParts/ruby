@@ -1,0 +1,140 @@
+rule cc
+  command = i686-w64-mingw32-gcc -march=i386 -mno-sse -mno-sse2 -std=gnu23 -Os -g -ffunction-sections -fdata-sections -fno-stack-protector -fno-strict-overflow -D_WIN32_WINNT=0x0600 -DRUBY_CHICAGO_BOOTSTRAP=1 -D__MINGW_USE_VC2005_COMPAT -D__USE_MINGW_ANSI_STDIO=0 -DRUBY_EXPORT -DDISABLE_RUBYGEMS=1 -Dmodular_gc_dir='"ruby/gc"' -Iconfig -Iconfig/.ext/include/i386-mingw32 -Isrc/include -Isrc -Isrc/prism -Isrc/prism/include -Isrc/enc/unicode/17.0.0 -MMD -MF $out.d -c $in -o $out
+  depfile = $out.d
+  deps = gcc
+rule comparison_link
+  command = i686-w64-mingw32-gcc -march=i386 -Wl,--gc-sections,--major-os-version,4,--minor-os-version,0,--major-subsystem-version,4,--minor-subsystem-version,0 -o $out $in -latomic -lshell32 -lws2_32 -liphlpapi -limagehlp -lshlwapi -lbcrypt
+  description = Linking Win32 Ruby comparison
+rule newline
+  command = cd src && ruby tool/transcode-tblgen.rb -vo @ROOT@/config/newline.c enc/trans/newline.trans
+build config/newline.c: newline src/enc/trans/newline.trans
+rule rbconfig
+  command = cd config && ruby -s ../src/tool/mkconfig.rb -arch=i386-mingw32 -version=4.0.10 -install_name=ruby -so_name=msvcrt-ruby400 -unicode_version=17.0.0 -unicode_emoji_version=17.0 > rbconfig.rb
+build config/rbconfig.rb: rbconfig | config/config.status src/tool/mkconfig.rb
+rule verconf
+  command = cd config && ruby ../src/tool/generic_erb.rb -o verconf.h ../src/template/verconf.h.tmpl
+build config/verconf.h: verconf config/rbconfig.rb
+build obj/main.o: cc src/main.c | config/verconf.h
+build obj/dmydln.o: cc src/dmydln.c | config/verconf.h
+build obj/miniinit.o: cc src/miniinit.c | config/verconf.h
+build obj/array.o: cc src/array.c | config/verconf.h
+build obj/ast.o: cc src/ast.c | config/verconf.h
+build obj/bignum.o: cc src/bignum.c | config/verconf.h
+build obj/box.o: cc src/box.c | config/verconf.h
+build obj/class.o: cc src/class.c | config/verconf.h
+build obj/compar.o: cc src/compar.c | config/verconf.h
+build obj/compile.o: cc src/compile.c | config/verconf.h
+build obj/complex.o: cc src/complex.c | config/verconf.h
+build obj/concurrent_set.o: cc src/concurrent_set.c | config/verconf.h
+build obj/cont.o: cc src/cont.c | config/verconf.h
+build obj/debug.o: cc src/debug.c | config/verconf.h
+build obj/debug_counter.o: cc src/debug_counter.c | config/verconf.h
+build obj/dir.o: cc src/dir.c | config/verconf.h
+build obj/dln_find.o: cc src/dln_find.c | config/verconf.h
+build obj/encoding.o: cc src/encoding.c | config/verconf.h
+build obj/enum.o: cc src/enum.c | config/verconf.h
+build obj/enumerator.o: cc src/enumerator.c | config/verconf.h
+build obj/error.o: cc src/error.c | config/verconf.h
+build obj/eval.o: cc src/eval.c | config/verconf.h
+build obj/file.o: cc src/file.c | config/verconf.h
+build obj/gc.o: cc src/gc.c | config/verconf.h
+build obj/hash.o: cc src/hash.c | config/verconf.h
+build obj/imemo.o: cc src/imemo.c | config/verconf.h
+build obj/inits.o: cc src/inits.c | config/verconf.h
+build obj/io.o: cc src/io.c | config/verconf.h
+build obj/io_buffer.o: cc src/io_buffer.c | config/verconf.h
+build obj/iseq.o: cc src/iseq.c | config/verconf.h
+build obj/load.o: cc src/load.c | config/verconf.h
+build obj/marshal.o: cc src/marshal.c | config/verconf.h
+build obj/math.o: cc src/math.c | config/verconf.h
+build obj/memory_view.o: cc src/memory_view.c | config/verconf.h
+build obj/node.o: cc src/node.c | config/verconf.h
+build obj/node_dump.o: cc src/node_dump.c | config/verconf.h
+build obj/numeric.o: cc src/numeric.c | config/verconf.h
+build obj/object.o: cc src/object.c | config/verconf.h
+build obj/pack.o: cc src/pack.c | config/verconf.h
+build obj/pathname.o: cc src/pathname.c | config/verconf.h
+build obj/parse.o: cc src/parse.c | config/verconf.h
+build obj/parser_st.o: cc src/parser_st.c | config/verconf.h
+build obj/proc.o: cc src/proc.c | config/verconf.h
+build obj/process.o: cc src/process.c | config/verconf.h
+build obj/ractor.o: cc src/ractor.c | config/verconf.h
+build obj/random.o: cc src/random.c | config/verconf.h
+build obj/range.o: cc src/range.c | config/verconf.h
+build obj/rational.o: cc src/rational.c | config/verconf.h
+build obj/re.o: cc src/re.c | config/verconf.h
+build obj/regcomp.o: cc src/regcomp.c | config/verconf.h
+build obj/regenc.o: cc src/regenc.c | config/verconf.h
+build obj/regerror.o: cc src/regerror.c | config/verconf.h
+build obj/regexec.o: cc src/regexec.c | config/verconf.h
+build obj/regparse.o: cc src/regparse.c | config/verconf.h
+build obj/regsyntax.o: cc src/regsyntax.c | config/verconf.h
+build obj/ruby.o: cc src/ruby.c | config/verconf.h
+build obj/ruby_parser.o: cc src/ruby_parser.c | config/verconf.h
+build obj/scheduler.o: cc src/scheduler.c | config/verconf.h
+build obj/set.o: cc src/set.c | config/verconf.h
+build obj/shape.o: cc src/shape.c | config/verconf.h
+build obj/signal.o: cc src/signal.c | config/verconf.h
+build obj/sprintf.o: cc src/sprintf.c | config/verconf.h
+build obj/st.o: cc src/st.c | config/verconf.h
+build obj/strftime.o: cc src/strftime.c | config/verconf.h
+build obj/string.o: cc src/string.c | config/verconf.h
+build obj/struct.o: cc src/struct.c | config/verconf.h
+build obj/symbol.o: cc src/symbol.c | config/verconf.h
+build obj/thread.o: cc src/thread.c | config/verconf.h
+build obj/time.o: cc src/time.c | config/verconf.h
+build obj/transcode.o: cc src/transcode.c | config/verconf.h
+build obj/util.o: cc src/util.c | config/verconf.h
+build obj/variable.o: cc src/variable.c | config/verconf.h
+build obj/version.o: cc src/version.c | config/verconf.h
+build obj/vm.o: cc src/vm.c | config/verconf.h
+build obj/vm_backtrace.o: cc src/vm_backtrace.c | config/verconf.h
+build obj/vm_dump.o: cc src/vm_dump.c | config/verconf.h
+build obj/vm_sync.o: cc src/vm_sync.c | config/verconf.h
+build obj/vm_trace.o: cc src/vm_trace.c | config/verconf.h
+build obj/weakmap.o: cc src/weakmap.c | config/verconf.h
+build obj/prism/api_node.o: cc src/prism/api_node.c | config/verconf.h
+build obj/prism/api_pack.o: cc src/prism/api_pack.c | config/verconf.h
+build obj/prism/diagnostic.o: cc src/prism/diagnostic.c | config/verconf.h
+build obj/prism/encoding.o: cc src/prism/encoding.c | config/verconf.h
+build obj/prism/extension.o: cc src/prism/extension.c | config/verconf.h
+build obj/prism/node.o: cc src/prism/node.c | config/verconf.h
+build obj/prism/options.o: cc src/prism/options.c | config/verconf.h
+build obj/prism/pack.o: cc src/prism/pack.c | config/verconf.h
+build obj/prism/prettyprint.o: cc src/prism/prettyprint.c | config/verconf.h
+build obj/prism/regexp.o: cc src/prism/regexp.c | config/verconf.h
+build obj/prism/serialize.o: cc src/prism/serialize.c | config/verconf.h
+build obj/prism/static_literals.o: cc src/prism/static_literals.c | config/verconf.h
+build obj/prism/token_type.o: cc src/prism/token_type.c | config/verconf.h
+build obj/prism/util/pm_buffer.o: cc src/prism/util/pm_buffer.c | config/verconf.h
+build obj/prism/util/pm_char.o: cc src/prism/util/pm_char.c | config/verconf.h
+build obj/prism/util/pm_constant_pool.o: cc src/prism/util/pm_constant_pool.c | config/verconf.h
+build obj/prism/util/pm_integer.o: cc src/prism/util/pm_integer.c | config/verconf.h
+build obj/prism/util/pm_list.o: cc src/prism/util/pm_list.c | config/verconf.h
+build obj/prism/util/pm_memchr.o: cc src/prism/util/pm_memchr.c | config/verconf.h
+build obj/prism/util/pm_newline_list.o: cc src/prism/util/pm_newline_list.c | config/verconf.h
+build obj/prism/util/pm_string.o: cc src/prism/util/pm_string.c | config/verconf.h
+build obj/prism/util/pm_strncasecmp.o: cc src/prism/util/pm_strncasecmp.c | config/verconf.h
+build obj/prism/util/pm_strpbrk.o: cc src/prism/util/pm_strpbrk.c | config/verconf.h
+build obj/prism/prism.o: cc src/prism/prism.c | config/verconf.h
+build obj/prism_init.o: cc src/prism_init.c | config/verconf.h
+build obj/coroutine/win32/Context.o: cc src/coroutine/win32/Context.S | config/verconf.h
+build obj/enc/ascii.o: cc src/enc/ascii.c | config/verconf.h
+build obj/enc/us_ascii.o: cc src/enc/us_ascii.c | config/verconf.h
+build obj/enc/unicode.o: cc src/enc/unicode.c | config/verconf.h
+build obj/enc/utf_8.o: cc src/enc/utf_8.c | config/verconf.h
+build obj/enc/trans/newline.o: cc config/newline.c | config/verconf.h
+build obj/langinfo.o: cc src/missing/langinfo.c | config/verconf.h
+build obj/crypt.o: cc src/missing/crypt.c | config/verconf.h
+build obj/explicit_bzero.o: cc src/missing/explicit_bzero.c | config/verconf.h
+build obj/ffs.o: cc src/missing/ffs.c | config/verconf.h
+build obj/lgamma_r.o: cc src/missing/lgamma_r.c | config/verconf.h
+build obj/setproctitle.o: cc src/missing/setproctitle.c | config/verconf.h
+build obj/strlcat.o: cc src/missing/strlcat.c | config/verconf.h
+build obj/strlcpy.o: cc src/missing/strlcpy.c | config/verconf.h
+build obj/win32/win32.o: cc src/win32/win32.c | config/verconf.h
+build obj/win32/file.o: cc src/win32/file.c | config/verconf.h
+build obj/legacy-atomics.o: cc legacy-atomics.c | config/verconf.h
+build obj/win32/chicago.o: cc src/win32/chicago.c | config/verconf.h
+build miniruby-comparison.exe: comparison_link obj/main.o obj/dmydln.o obj/miniinit.o obj/array.o obj/ast.o obj/bignum.o obj/box.o obj/class.o obj/compar.o obj/compile.o obj/complex.o obj/concurrent_set.o obj/cont.o obj/debug.o obj/debug_counter.o obj/dir.o obj/dln_find.o obj/encoding.o obj/enum.o obj/enumerator.o obj/error.o obj/eval.o obj/file.o obj/gc.o obj/hash.o obj/imemo.o obj/inits.o obj/io.o obj/io_buffer.o obj/iseq.o obj/load.o obj/marshal.o obj/math.o obj/memory_view.o obj/node.o obj/node_dump.o obj/numeric.o obj/object.o obj/pack.o obj/pathname.o obj/parse.o obj/parser_st.o obj/proc.o obj/process.o obj/ractor.o obj/random.o obj/range.o obj/rational.o obj/re.o obj/regcomp.o obj/regenc.o obj/regerror.o obj/regexec.o obj/regparse.o obj/regsyntax.o obj/ruby.o obj/ruby_parser.o obj/scheduler.o obj/set.o obj/shape.o obj/signal.o obj/sprintf.o obj/st.o obj/strftime.o obj/string.o obj/struct.o obj/symbol.o obj/thread.o obj/time.o obj/transcode.o obj/util.o obj/variable.o obj/version.o obj/vm.o obj/vm_backtrace.o obj/vm_dump.o obj/vm_sync.o obj/vm_trace.o obj/weakmap.o obj/prism/api_node.o obj/prism/api_pack.o obj/prism/diagnostic.o obj/prism/encoding.o obj/prism/extension.o obj/prism/node.o obj/prism/options.o obj/prism/pack.o obj/prism/prettyprint.o obj/prism/regexp.o obj/prism/serialize.o obj/prism/static_literals.o obj/prism/token_type.o obj/prism/util/pm_buffer.o obj/prism/util/pm_char.o obj/prism/util/pm_constant_pool.o obj/prism/util/pm_integer.o obj/prism/util/pm_list.o obj/prism/util/pm_memchr.o obj/prism/util/pm_newline_list.o obj/prism/util/pm_string.o obj/prism/util/pm_strncasecmp.o obj/prism/util/pm_strpbrk.o obj/prism/prism.o obj/prism_init.o obj/coroutine/win32/Context.o obj/enc/ascii.o obj/enc/us_ascii.o obj/enc/unicode.o obj/enc/utf_8.o obj/enc/trans/newline.o obj/langinfo.o obj/crypt.o obj/explicit_bzero.o obj/ffs.o obj/lgamma_r.o obj/setproctitle.o obj/strlcat.o obj/strlcpy.o obj/win32/win32.o obj/win32/file.o obj/legacy-atomics.o obj/win32/chicago.o
+build comparison: phony miniruby-comparison.exe

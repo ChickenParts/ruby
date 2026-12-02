@@ -508,8 +508,28 @@ cloexec_pipe(int descriptors[2], int flags, bool force_cloexec)
     if (!force_cloexec) return result;
 
     /* no pipe2 or fallenback to dup */
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    /* rb_w32_pipe uses the CRT's CreatePipe(NULL security attributes): both
+     * handles are actually non-inheritable.  Standard descriptor slots must
+     * instead be inheritable, so replace those through the CRT's dup2. */
+    for (int i = 0; i < 2; ++i) {
+        if (descriptors[i] <= 2) {
+            int copy = fcntl(descriptors[i], F_DUPFD_CLOEXEC, 3);
+            if (copy < 0 || dup2(copy, descriptors[i]) < 0) {
+                int error = errno;
+                if (copy >= 0) close(copy);
+                close(descriptors[0]);
+                close(descriptors[1]);
+                errno = error;
+                return -1;
+            }
+            close(copy);
+        }
+    }
+#else
     rb_maygvl_fd_fix_cloexec(descriptors[0]);
     rb_maygvl_fd_fix_cloexec(descriptors[1]);
+#endif
 
 #ifndef _WIN32
     rb_fd_set_nonblock(descriptors[0]);

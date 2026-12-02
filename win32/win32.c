@@ -4613,11 +4613,10 @@ fcntl(int fd, int cmd, ...)
         int ret;
         HANDLE hDup;
 #ifdef RUBY_CHICAGO_BOOTSTRAP
-        if (!GetHandleInformation((HANDLE)_get_osfhandle(fd), &flag)) {
-            errno = map_errno(GetLastError());
-            return -1;
-        }
-        flag = (flag & HANDLE_FLAG_INHERIT) ? 0 : FNOINHERIT;
+        /* F_DUPFD creates an inheritable descriptor and F_DUPFD_CLOEXEC
+         * creates a noninheritable one, regardless of the source flag.
+         * Win95 cannot query inheritance with GetHandleInformation. */
+        flag = (cmd == F_DUPFD_CLOEXEC) ? FNOINHERIT : 0;
 #else
         flag = _osfile(fd);
 #endif

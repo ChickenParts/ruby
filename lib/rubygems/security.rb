@@ -460,7 +460,15 @@ module Gem::Security
   # is SHA256.
 
   def self.create_digest(algorithm = DIGEST_NAME)
-    OpenSSL::Digest.new(algorithm)
+    return OpenSSL::Digest.new(algorithm) if Gem::HAVE_OPENSSL
+
+    # The archive checksums also apply to unsigned gems when OpenSSL is absent.
+    # Certificate and signature verification still require OpenSSL.
+    unless %w[SHA256 SHA384 SHA512].include?(algorithm)
+      raise Gem::Security::Exception, "unsupported gem digest #{algorithm.inspect}"
+    end
+    require "digest"
+    Digest(algorithm).new
   end
 
   ##

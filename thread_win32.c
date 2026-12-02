@@ -660,6 +660,10 @@ thread_start_func_1(void *th_ptr)
 
     // kick threads
     thread_start_func_2(th, th->ec->machine.stack_start);
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    extern void rb_chicago_thread_env_cleanup(void);
+    rb_chicago_thread_env_cleanup();
+#endif
 
     w32_close_handle(thread_id);
     RUBY_DEBUG_LOG("thread deleted th:%u", rb_th_serial(th));

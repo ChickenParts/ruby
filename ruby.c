@@ -43,6 +43,7 @@
 #include "dln.h"
 #include "eval_intern.h"
 #include "internal.h"
+#include "win32/chicago.h"
 #include "internal/cmdlineopt.h"
 #include "internal/cont.h"
 #include "internal/error.h"

@@ -339,6 +339,7 @@ rb_fd_fix_cloexec(int fd)
     rb_update_max_fd(fd);
 }
 
+#ifndef RUBY_CHICAGO_BOOTSTRAP
 /* this is only called once */
 static int
 rb_fix_detect_o_cloexec(int fd)
@@ -356,6 +357,8 @@ rb_fix_detect_o_cloexec(int fd)
     return 0;
 }
 
+#endif
+
 static inline bool
 io_again_p(int e)
 {
@@ -366,7 +369,9 @@ int
 rb_cloexec_open(const char *pathname, int flags, mode_t mode)
 {
     int ret;
+#ifndef RUBY_CHICAGO_BOOTSTRAP
     static int o_cloexec_state = -1; /* <0: unknown, 0: ignored, >0: working */
+#endif
 
     static const int retry_interval = 0;
     static const int retry_max_count = 10000;
@@ -388,6 +393,9 @@ rb_cloexec_open(const char *pathname, int flags, mode_t mode)
         sleep(retry_interval);
     }
 
+/* The Chicago CRT creates non-inheritable file handles. Its Win95 API
+ * does not expose a way to query the flag after opening the file. */
+#ifndef RUBY_CHICAGO_BOOTSTRAP
     if (ret < 0) return ret;
     if (ret <= 2 || o_cloexec_state == 0) {
         rb_maygvl_fd_fix_cloexec(ret);
@@ -398,6 +406,7 @@ rb_cloexec_open(const char *pathname, int flags, mode_t mode)
     else {
         o_cloexec_state = rb_fix_detect_o_cloexec(ret);
     }
+#endif
     return ret;
 }
 

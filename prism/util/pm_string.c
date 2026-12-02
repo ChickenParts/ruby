@@ -1,4 +1,5 @@
 #include "prism/util/pm_string.h"
+#include "win32/chicago.h"
 
 static const uint8_t empty_source[] = "";
 

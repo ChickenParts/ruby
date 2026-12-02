@@ -167,6 +167,7 @@ typedef struct timespec stat_timestamp;
 #include "encindex.h"
 #include "id.h"
 #include "internal.h"
+#include "win32/chicago.h"
 #include "internal/compilers.h"
 #include "internal/dir.h"
 #include "internal/error.h"
@@ -5438,7 +5439,11 @@ nogvl_ftruncate(void *ptr)
 {
     struct ftruncate_arg *fa = ptr;
 
-    return (VALUE)ftruncate(fa->fd, fa->pos);
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+        return (VALUE)rb_chicago_ftruncate(fa->fd, fa->pos);
+#else
+        return (VALUE)ftruncate(fa->fd, fa->pos);
+#endif
 }
 
 /*

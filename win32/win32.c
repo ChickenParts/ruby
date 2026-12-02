@@ -63,6 +63,7 @@
 #include "ruby/vm.h"
 #include "win32/dir.h"
 #include "win32/file.h"
+#include "win32/chicago.h"
 #include "id.h"
 #include "internal.h"
 #include "internal/enc.h"
@@ -436,6 +437,31 @@ translate_char(char *p, int from, int to, UINT cp)
 static BOOL
 get_special_folder(int n, WCHAR *buf, size_t len)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    typedef HRESULT (WINAPI *folder_location_fn)(HWND, int, LPITEMIDLIST *);
+    typedef HRESULT (WINAPI *shell_malloc_fn)(LPMALLOC *);
+    typedef BOOL (WINAPI *folder_path_fn)(LPCITEMIDLIST, LPSTR);
+
+    HMODULE shell = LoadLibraryA("SHELL32.DLL");
+    if (!shell) return FALSE;
+    folder_location_fn location = (folder_location_fn)GetProcAddress(shell, "SHGetSpecialFolderLocation");
+    shell_malloc_fn get_malloc = (shell_malloc_fn)GetProcAddress(shell, "SHGetMalloc");
+    folder_path_fn path_from_id = (folder_path_fn)GetProcAddress(shell, "SHGetPathFromIDListA");
+    BOOL result = FALSE;
+    LPMALLOC allocator;
+    LPITEMIDLIST id;
+    if (location && get_malloc && path_from_id && SUCCEEDED(get_malloc(&allocator))) {
+        if (SUCCEEDED(location(NULL, n, &id))) {
+            char ansi[MAX_PATH];
+            result = path_from_id(id, ansi) &&
+                     MultiByteToWideChar(CP_ACP, 0, ansi, -1, buf, len) > 0;
+            allocator->lpVtbl->Free(allocator, id);
+        }
+        allocator->lpVtbl->Release(allocator);
+    }
+    FreeLibrary(shell);
+    return result;
+#else
     LPITEMIDLIST pidl;
     LPMALLOC alloc;
     BOOL f = FALSE;
@@ -447,6 +473,7 @@ get_special_folder(int n, WCHAR *buf, size_t len)
         alloc->lpVtbl->Release(alloc);
     }
     return f;
+#endif
 }
 
 /* License: Ruby's */
@@ -501,6 +528,11 @@ rb_w32_system_tmpdir(WCHAR *path, UINT len)
 {
     static const WCHAR temp[] = L"temp";
     WCHAR *p;
+
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    UINT written = GetTempPathW(len, path);
+    return written < len ? written : 0;
+#endif
 
     if (!get_special_folder(CSIDL_LOCAL_APPDATA, path, len)) {
         if (GetSystemWindowsDirectoryW(path, len)) return 0;
@@ -583,6 +615,7 @@ init_env(void)
 {
     WCHAR env[ENV_MAX];
 
+#ifndef RUBY_CHICAGO_BOOTSTRAP
     if (!GetEnvironmentVariableW(L"HOME", env, numberof(env))) {
         WCHAR *whome = rb_w32_home_dir();
         if (whome) {
@@ -590,6 +623,8 @@ init_env(void)
             free(whome);
         }
     }
+
+#endif
 
     if (!GetEnvironmentVariableW(L"USER", env, numberof(env))) {
         DWORD len;
@@ -665,6 +700,16 @@ static st_table *conlist = NULL;
 /* The string w32_getenv returned last in each thread, or in each Win32
  * fiber, valid until the next call in the same thread or fiber. */
 static DWORD uenvarea_key;
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+static CRITICAL_SECTION disk_io_mutex;
+
+void
+rb_chicago_thread_env_cleanup(void)
+{
+    free(TlsGetValue(uenvarea_key));
+    TlsSetValue(uenvarea_key, NULL);
+}
+#endif
 
 /* License: Ruby's */
 static void WINAPI
@@ -712,7 +757,13 @@ exit_handler(void)
     DeleteCriticalSection(&select_mutex);
     DeleteCriticalSection(&socklist_mutex);
     DeleteCriticalSection(&conlist_mutex);
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    rb_chicago_thread_env_cleanup();
+    TlsFree(uenvarea_key);
+    DeleteCriticalSection(&disk_io_mutex);
+#else
     FlsFree(uenvarea_key);
+#endif
 }
 
 /* License: Ruby's */
@@ -859,7 +910,9 @@ rb_w32_sysinit(int *argc, char ***argv)
     _set_invalid_parameter_handler(invalid_parameter);
 #endif
     _RTC_SetErrorFunc(rtc_error_handler);
+#ifndef RUBY_CHICAGO_BOOTSTRAP
     set_pioinfo_extra();
+#endif
     SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
 
     get_version();
@@ -867,7 +920,15 @@ rb_w32_sysinit(int *argc, char ***argv)
     //
     // subvert cmd.exe's feeble attempt at command line parsing
     //
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    const char *command = GetCommandLineA();
+    WCHAR *wide_command = rb_w32_mbstr_to_wstr(CP_ACP, command, -1, NULL);
+    if (!wide_command) rb_bug("cannot convert the Windows command line");
+    *argc = w32_cmdvector(wide_command, argv, CP_UTF8, &OnigEncodingUTF_8);
+    free(wide_command);
+#else
     *argc = w32_cmdvector(GetCommandLineW(), argv, CP_UTF8, &OnigEncodingUTF_8);
+#endif
 
     //
     // Now set up the correct time stuff
@@ -875,8 +936,14 @@ rb_w32_sysinit(int *argc, char ***argv)
 
     tzset();
 
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    uenvarea_key = TlsAlloc();
+    if (uenvarea_key == TLS_OUT_OF_INDEXES) rb_bug("cannot allocate environment TLS");
+    InitializeCriticalSection(&disk_io_mutex);
+#else
     if ((uenvarea_key = FlsAlloc(free_uenvarea)) == FLS_OUT_OF_INDEXES)
         rb_bug("FlsAlloc() for uenvarea_key fails");
+#endif
     init_env();
 
     init_stdhandle();
@@ -1960,6 +2027,10 @@ static const WCHAR namespace_prefix[] = {L'\\', L'\\', L'?', L'\\'};
 static DWORD
 get_handle_pathname(HANDLE fh, WCHAR **pathptr, DWORD add)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    /* Win95 handles do not expose a pathname query. The caller has a path. */
+    return 0;
+#else
     DWORD len = GetFinalPathNameByHandleW(fh, NULL, 0, 0);
     if (!len) return 0;
     WCHAR *path = malloc((len + add + 1) * sizeof(WCHAR));
@@ -1970,6 +2041,7 @@ get_handle_pathname(HANDLE fh, WCHAR **pathptr, DWORD add)
         *pathptr = NULL;
     }
     return len;
+#endif
 }
 
 /* License: Artistic or GPL */
@@ -2423,6 +2495,9 @@ typedef struct {
 #define FILE_READPTR(stream) ((vcruntime_file*)stream)->_ptr
 #define FILE_FILENO(stream) ((vcruntime_file*)stream)->_file
 
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+#define _osfhnd(fd) _get_osfhandle(fd)
+#else
 /* License: Ruby's */
 typedef char lowio_text_mode;
 typedef char lowio_pipe_lookahead[3];
@@ -2630,6 +2705,8 @@ _pioinfo(int fd)
 #define _set_osfhnd(fh, osfh) (void)(_osfhnd(fh) = osfh)
 #define _set_osflags(fh, flags) (_osfile(fh) = (flags))
 
+#endif
+
 #define FOPEN			0x01	/* file handle open */
 #define FEOFLAG			0x02	/* end of file has been encountered */
 #define FPIPE			0x08	/* file handle refers to a pipe */
@@ -2652,6 +2729,9 @@ rb_w32_io_cancelable_p(int fd)
 static int
 rb_w32_open_osfhandle(intptr_t osfhandle, int flags)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    return _open_osfhandle(osfhandle, flags);
+#else
     int fh;
     char fileflags;		/* _osfile flags */
     HANDLE hF;
@@ -2688,6 +2768,7 @@ rb_w32_open_osfhandle(intptr_t osfhandle, int flags)
         rb_acrt_lowio_unlock_fh(fh);
     }
     return fh;			/* return handle */
+#endif
 }
 
 /* License: Ruby's */
@@ -3522,7 +3603,12 @@ finish_overlapped_socket(BOOL input, SOCKET s, WSAOVERLAPPED *wol, int result, D
           case WAIT_OBJECT_0 + 1:
             /* interrupted */
             *len = -1;
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+            /* No cancellation API. Reap the I/O before its stack storage dies. */
+            WSAGetOverlappedResult(s, wol, &size, TRUE, &flg);
+#else
             CancelIo((HANDLE)s);
+#endif
             break;
         }
     }
@@ -3812,6 +3898,12 @@ rb_w32_shutdown(int s, int how)
 static SOCKET
 open_ifs_socket(int af, int type, int protocol)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    SOCKET out = WSASocket(af, type, protocol, NULL, 0, WSA_FLAG_OVERLAPPED);
+    if (out != INVALID_SOCKET)
+        SetHandleInformation((HANDLE)out, HANDLE_FLAG_INHERIT, 0);
+    return out;
+#else
     unsigned long proto_buffers_len = 0;
     int error_code;
     SOCKET out = INVALID_SOCKET;
@@ -3856,6 +3948,7 @@ open_ifs_socket(int af, int type, int protocol)
     }
 
     return out;
+#endif
 }
 
 #undef socket
@@ -4244,6 +4337,12 @@ str2guid(const char *str, GUID *guid)
 int
 getifaddrs(struct ifaddrs **ifap)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    /* No adapter enumeration API is available in the pinned SDK. */
+    *ifap = NULL;
+    errno = ENOSYS;
+    return -1;
+#else
     ULONG size = 0;
     ULONG ret;
     IP_ADAPTER_ADDRESSES *root, *addr;
@@ -4315,6 +4414,7 @@ getifaddrs(struct ifaddrs **ifap)
 
     ruby_xfree(root);
     return 0;
+#endif
 }
 
 /* License: Ruby's */
@@ -4396,6 +4496,31 @@ setfl(SOCKET sock, int arg)
 static int
 dupfd(HANDLE hDup, int flags, int minfd)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    /* Hold lower descriptor slots until a descriptor reaches minfd. */
+    int reserved[128];
+    size_t count = 0;
+    int fd = -1;
+    while (count < numberof(reserved)) {
+        HANDLE spare;
+        if (!DuplicateHandle(GetCurrentProcess(), hDup, GetCurrentProcess(),
+                             &spare, 0, !(flags & FNOINHERIT), DUPLICATE_SAME_ACCESS)) {
+            errno = map_errno(GetLastError());
+            break;
+        }
+        fd = _open_osfhandle((intptr_t)spare, O_BINARY);
+        if (fd < 0) { CloseHandle(spare); break; }
+        if (fd >= minfd) break;
+        reserved[count++] = fd;
+        fd = -1;
+    }
+    if (fd >= 0) CloseHandle(hDup);
+    else if (count == numberof(reserved)) errno = EMFILE;
+    int error = errno;
+    while (count) _close(reserved[--count]);
+    errno = error;
+    return fd;
+#else
     int save_errno;
     int ret;
     int fds[32];
@@ -4424,6 +4549,7 @@ dupfd(HANDLE hDup, int flags, int minfd)
     errno = save_errno;
 
     return ret;
+#endif
 }
 
 /* License: Ruby's */
@@ -4444,7 +4570,15 @@ fcntl(int fd, int cmd, ...)
       case F_DUPFD: case F_DUPFD_CLOEXEC: {
         int ret;
         HANDLE hDup;
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+        if (!GetHandleInformation((HANDLE)_get_osfhandle(fd), &flag)) {
+            errno = map_errno(GetLastError());
+            return -1;
+        }
+        flag = (flag & HANDLE_FLAG_INHERIT) ? 0 : FNOINHERIT;
+#else
         flag = _osfile(fd);
+#endif
         if (!(DuplicateHandle(GetCurrentProcess(), (HANDLE)_get_osfhandle(fd),
                               GetCurrentProcess(), &hDup, 0L,
                               cmd == F_DUPFD && !(flag & FNOINHERIT),
@@ -4485,10 +4619,12 @@ fcntl(int fd, int cmd, ...)
             errno = map_errno(GetLastError());
             return -1;
         }
+#ifndef RUBY_CHICAGO_BOOTSTRAP
         if (arg & FD_CLOEXEC)
             _osfile(fd) |= FNOINHERIT;
         else
             _osfile(fd) &= ~FNOINHERIT;
+#endif
         return 0;
       }
       default:
@@ -5066,12 +5202,17 @@ kill(rb_pid_t pid, int sig)
 static int
 wlink(const WCHAR *from, const WCHAR *to)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    errno = ENOSYS;
+    return -1;
+#else
     if (!CreateHardLinkW(to, from, NULL)) {
         errno = map_errno(GetLastError());
         return -1;
     }
 
     return 0;
+#endif
 }
 
 /* License: Ruby's */
@@ -5283,6 +5424,10 @@ readlink(const char *path, char *buf, size_t bufsize)
 static int
 w32_symlink(UINT cp, const char *src, const char *link)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    errno = ENOSYS;
+    return -1;
+#else
     int atts, len1, len2;
     VALUE buf;
     WCHAR *wsrc, *wlink;
@@ -5352,6 +5497,7 @@ w32_symlink(UINT cp, const char *src, const char *link)
         return -1;
     }
     return 0;
+#endif
 }
 
 /* License: Ruby's */
@@ -5392,8 +5538,12 @@ w32_getenv(const char *name, UINT cp)
         return getenv(name);
     }
 
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    rb_chicago_thread_env_cleanup();
+#else
     free(FlsGetValue(uenvarea_key));
     FlsSetValue(uenvarea_key, NULL);
+#endif
     wenvarea = GetEnvironmentStringsW();
     if (!wenvarea) {
         map_errno(GetLastError());
@@ -5405,7 +5555,15 @@ w32_getenv(const char *name, UINT cp)
     FreeEnvironmentStringsW(wenvarea);
     if (!uenvarea)
         return NULL;
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    if (!TlsSetValue(uenvarea_key, uenvarea)) {
+        free(uenvarea);
+        errno = map_errno(GetLastError());
+        return NULL;
+    }
+#else
     FlsSetValue(uenvarea_key, uenvarea);
+#endif
 
     for (env = uenvarea; *env; env += strlen(env) + 1) {
         if (strncasecmp(env, name, len) == 0 && *(env + len) == '=') {
@@ -5589,6 +5747,36 @@ static WCHAR *name_for_stat(WCHAR *buf, const WCHAR *path);
 static DWORD stati128_handle(HANDLE h, struct stati128 *st);
 
 #undef fstat
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+/* MinGW's struct stat uses 64-bit time_t; legacy _fstati64 uses 32-bit
+ * timestamps. Fill only the CRT-independent Ruby layout here. */
+static int
+chicago_fstat(int fd, struct stat *st)
+{
+    intptr_t handle = _get_osfhandle(fd);
+    if (handle == -1) return -1;
+    HANDLE h = (HANDLE)handle;
+    memset(st, 0, sizeof(*st));
+    st->st_nlink = 1;
+    DWORD type = GetFileType(h);
+    if (type == FILE_TYPE_CHAR || type == FILE_TYPE_PIPE) {
+        st->st_mode = type == FILE_TYPE_CHAR ? S_IFCHR : S_IFIFO;
+        st->st_dev = st->st_rdev = fd;
+        return 0;
+    }
+    struct stati128 meta = {0};
+    DWORD attr = stati128_handle(h, &meta);
+    if (attr == INVALID_FILE_ATTRIBUTES) {
+        errno = map_errno(GetLastError());
+        return -1;
+    }
+    meta.st_mode = attr & FILE_ATTRIBUTE_DIRECTORY ? S_IFDIR | 0777 : S_IFREG | 0666;
+    if (attr & FILE_ATTRIBUTE_READONLY) meta.st_mode &= ~0222;
+    COPY_STAT(meta, *st, +);
+    return 0;
+}
+#define fstat chicago_fstat
+#endif
 /* License: Ruby's */
 int
 rb_w32_fstat(int fd, struct stat *st)
@@ -5637,7 +5825,11 @@ typedef struct {
 static BOOL
 get_ino(HANDLE h, FILE_ID_INFO *id)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    return FALSE; /* stati128_handle uses BY_HANDLE_FILE_INFORMATION. */
+#else
     return GetFileInformationByHandleEx(h, FileIdInfo, id, sizeof(*id));
+#endif
 }
 
 /* License: Ruby's */
@@ -5824,6 +6016,25 @@ path_drive(const WCHAR *path)
 static int
 winnt_stat(const WCHAR *path, struct stati128 *st, BOOL lstat)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    memset(st, 0, sizeof(*st));
+    DWORD attr = GetFileAttributesW(path);
+    if (attr == INVALID_FILE_ATTRIBUTES) {
+        errno = map_errno(GetLastError());
+        return -1;
+    }
+    if (attr & FILE_ATTRIBUTE_DIRECTORY) {
+        if (check_valid_dir(path)) return -1;
+        if (stat_by_find(path, st)) {
+            /* Root directories have attributes even without a find record. */
+            st->st_mode = fileattr_to_unixmode(attr, path, 0);
+            st->st_nlink = 1;
+        }
+    }
+    else if (stat_by_find(path, st)) return -1;
+    st->st_dev = st->st_rdev = path_drive(path);
+    return 0;
+#else
     DWORD flags = lstat ? FILE_FLAG_OPEN_REPARSE_POINT : 0;
     HANDLE f;
     WCHAR *finalname = 0;
@@ -5906,6 +6117,7 @@ winnt_stat(const WCHAR *path, struct stati128 *st, BOOL lstat)
     if (finalname) free(finalname);
 
     return 0;
+#endif
 }
 
 /* License: Ruby's */
@@ -6027,7 +6239,15 @@ rb_w32_lseek(int fd, rb_off_t ofs, int whence)
         errno = ESPIPE;
         return -1;
     }
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    if (ofs < LONG_MIN || ofs > LONG_MAX) { errno = EOVERFLOW; return -1; }
+    EnterCriticalSection(&disk_io_mutex);
+    long result = _lseek(fd, ofs, whence);
+    LeaveCriticalSection(&disk_io_mutex);
+    return result;
+#else
     return _lseeki64(fd, ofs, whence);
+#endif
 }
 
 /* License: Ruby's */
@@ -6440,6 +6660,17 @@ rb_w32_wopen(const WCHAR *file, int oflag, ...)
 static int
 w32_wopen(const WCHAR *file, int oflag, int pmode)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    char *path = rb_chicago_path_to_ansi(file);
+    if (!path) { errno = map_errno(GetLastError()); return -1; }
+    int fd = _open(path, oflag & ~O_SHARE_DELETE, pmode);
+    int error = errno;
+    free(path);
+    if (fd < 0) {
+        if (error != EACCES || !check_if_wdir(file)) errno = error;
+    }
+    return fd;
+#else
     char flags = 0;
     int fd;
     DWORD access;
@@ -6607,12 +6838,16 @@ w32_wopen(const WCHAR *file, int oflag, int pmode)
     }
 
     return fd;
+#endif
 }
 
 /* License: Ruby's */
 int
 rb_w32_fclose(FILE *fp)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    return fclose(fp);
+#else
     int fd = fileno(fp);
     SOCKET sock = TO_SOCKET(fd);
     int save_errno = errno;
@@ -6630,12 +6865,16 @@ rb_w32_fclose(FILE *fp)
         return -1;
     }
     return 0;
+#endif
 }
 
 /* License: Ruby's */
 int
 rb_w32_pipe(int fds[2])
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    return _pipe(fds, 65536, O_BINARY | O_NOINHERIT);
+#else
     static long serial = 0;
     static const char prefix[] = "\\\\.\\pipe\\ruby";
     enum {
@@ -6726,6 +6965,7 @@ rb_w32_pipe(int fds[2])
     fds[1] = fdWrite;
 
     return 0;
+#endif
 }
 
 /* License: Ruby's */
@@ -7136,6 +7376,9 @@ constat_parse(HANDLE h, struct constat *s, const WCHAR **ptrp, long *lenp)
 int
 rb_w32_close(int fd)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    return _close(fd);
+#else
     SOCKET sock = TO_SOCKET(fd);
     int save_errno = errno;
 
@@ -7153,8 +7396,53 @@ rb_w32_close(int fd)
         return -1;
     }
     return 0;
+#endif
 }
 
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+static ssize_t
+chicago_fd_io(int fd, void *buffer, size_t size, const rb_off_t *offset, bool write)
+{
+    if (size > INT_MAX) size = INT_MAX;
+    bool disk = GetFileType((HANDLE)_get_osfhandle(fd)) == FILE_TYPE_DISK;
+    if (offset && (!disk || *offset < 0 || *offset > LONG_MAX)) {
+        errno = !disk ? ESPIPE : *offset < 0 ? EINVAL : EOVERFLOW;
+        return -1;
+    }
+
+    if (disk) EnterCriticalSection(&disk_io_mutex);
+    long original = -1;
+    ssize_t result = -1;
+    if (offset) {
+        original = _lseek(fd, 0, SEEK_CUR);
+        if (original == -1 || _lseek(fd, *offset, SEEK_SET) == -1)
+            goto done;
+    }
+    result = write ? _write(fd, buffer, size) : _read(fd, buffer, size);
+  done:
+    if (original != -1) {
+        int error = errno;
+        if (_lseek(fd, original, SEEK_SET) == -1 && result >= 0)
+            result = -1;
+        else
+            errno = error;
+    }
+    if (disk) LeaveCriticalSection(&disk_io_mutex);
+    return result;
+}
+
+static ssize_t
+rb_w32_read_internal(int fd, void *buf, size_t size, rb_off_t *offset)
+{
+    return chicago_fd_io(fd, buf, size, offset, false);
+}
+
+static ssize_t
+rb_w32_write_internal(int fd, const void *buf, size_t size, rb_off_t *offset)
+{
+    return chicago_fd_io(fd, (void *)buf, size, offset, true);
+}
+#else
 #ifndef INVALID_SET_FILE_POINTER
 #define INVALID_SET_FILE_POINTER ((DWORD)-1)
 #endif
@@ -7468,6 +7756,8 @@ rb_w32_write_internal(int fd, const void *buf, size_t size, rb_off_t *offset)
 
     return ret;
 }
+
+#endif
 
 ssize_t
 rb_w32_read(int fd, void *buf, size_t size)
@@ -7896,6 +8186,10 @@ rb_w32_uchmod(const char *path, int mode)
 int
 fchmod(int fd, int mode)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    errno = ENOSYS;
+    return -1;
+#else
     /* from winbase.h of the mingw-w64 runtime package. */
     struct {
         LARGE_INTEGER CreationTime;
@@ -7913,6 +8207,7 @@ fchmod(int fd, int mode)
         return -1;
     }
     return 0;
+#endif
 }
 
 /* License: Ruby's */
@@ -7946,21 +8241,68 @@ signbit(double x)
 const char * WSAAPI
 rb_w32_inet_ntop(int af, const void *addr, char *numaddr, size_t numaddr_len)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    const unsigned char *a = (const unsigned char *)addr;
+    char text[16];
+    int n;
+    if (af != AF_INET) {
+        WSASetLastError(WSAEAFNOSUPPORT);
+        return NULL;
+    }
+    n = snprintf(text, sizeof(text), "%u.%u.%u.%u", a[0], a[1], a[2], a[3]);
+    if (n < 0 || (size_t)n + 1 > numaddr_len) {
+        WSASetLastError(WSAEFAULT);
+        return NULL;
+    }
+    memcpy(numaddr, text, (size_t)n + 1);
+    return numaddr;
+#else
     return (inet_ntop)(af, (void *)addr, numaddr, numaddr_len);
+#endif
 }
 
 /* License: Ruby's */
 int WSAAPI
 rb_w32_inet_pton(int af, const char *src, void *dst)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    unsigned char bytes[4];
+    int i;
+    if (af != AF_INET) {
+        WSASetLastError(WSAEAFNOSUPPORT);
+        return -1;
+    }
+    for (i = 0; i < 4; ++i) {
+        unsigned value = 0, digits = 0;
+        while (*src >= '0' && *src <= '9') {
+            if (++digits > 3 || (digits > 1 && value == 0)) return 0;
+            value = value * 10 + (*src++ - '0');
+            if (value > 255) return 0;
+        }
+        if (!digits || (i != 3 ? *src++ != '.' : *src != '\0')) return 0;
+        bytes[i] = (unsigned char)value;
+    }
+    memcpy(dst, bytes, sizeof(bytes));
+    return 1;
+#else
     return (inet_pton)(af, src, dst);
+#endif
 }
 
 /* License: Ruby's */
 char
 rb_w32_fd_is_text(int fd)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    /* _setmode returns the previous public CRT mode. */
+    EnterCriticalSection(&disk_io_mutex);
+    int mode = _setmode(fd, O_BINARY);
+    if (mode != -1 && mode != O_BINARY) _setmode(fd, mode);
+    LeaveCriticalSection(&disk_io_mutex);
+    return mode == O_TEXT;
+#else
     return _osfile(fd) & FTEXT;
+#endif
 }
 
 #ifdef HAVE__GMTIME64_S
@@ -8032,6 +8374,10 @@ rb_w32_wrap_io_handle(HANDLE h, int flags)
 int
 rb_w32_unwrap_io_handle(int fd)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    errno = ENOSYS;
+    return -1;
+#else
     SOCKET sock = TO_SOCKET(fd);
     _set_osfhnd(fd, (SOCKET)INVALID_HANDLE_VALUE);
     if (!is_socket(sock)) {
@@ -8042,6 +8388,7 @@ rb_w32_unwrap_io_handle(int fd)
         socklist_delete(&sock, NULL);
     }
     return _close(fd);
+#endif
 }
 
 #if !defined(__MINGW64__) && defined(__MINGW64_VERSION_MAJOR)

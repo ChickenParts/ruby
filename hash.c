@@ -26,6 +26,7 @@
 #include "debug_counter.h"
 #include "id.h"
 #include "internal.h"
+#include "win32/chicago.h"
 #include "internal/array.h"
 #include "internal/bignum.h"
 #include "internal/basic_operators.h"

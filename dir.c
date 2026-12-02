@@ -105,6 +105,7 @@ char *strchr(char*,char);
 #include "encindex.h"
 #include "id.h"
 #include "internal.h"
+#include "win32/chicago.h"
 #include "internal/array.h"
 #include "internal/dir.h"
 #include "internal/encoding.h"
@@ -2286,7 +2287,7 @@ replace_real_basename(char *path, long base, rb_encoding *enc, int norm_p, int f
     char *plainname = path;
     volatile VALUE tmp = 0;
     WIN32_FIND_DATAW fd;
-    WIN32_FILE_ATTRIBUTE_DATA fa;
+    WIN32_FILE_ATTRIBUTE_DATA fa = {0};
     WCHAR *wplain;
     HANDLE h = INVALID_HANDLE_VALUE;
     long wlen;

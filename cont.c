@@ -558,7 +558,13 @@ fiber_pool_expand(struct fiber_pool * fiber_pool, size_t count)
 #if defined(_WIN32)
         DWORD old_protect;
 
-        if (!VirtualProtect(page, RB_PAGE_SIZE, PAGE_READWRITE | PAGE_GUARD, &old_protect)) {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+        /* Win95 rejects PAGE_GUARD. Fiber stacks never grow into this page. */
+        const DWORD guard = PAGE_NOACCESS;
+#else
+        const DWORD guard = PAGE_READWRITE | PAGE_GUARD;
+#endif
+        if (!VirtualProtect(page, RB_PAGE_SIZE, guard, &old_protect)) {
             int error = rb_w32_map_errno(GetLastError());
             VirtualFree(allocation->base, 0, MEM_RELEASE);
             ruby_xfree(allocation);
@@ -3546,6 +3552,8 @@ Init_Cont(void)
 #endif
     SET_MACHINE_STACK_END(&th->ec->machine.stack_end);
 
+    rb_eFiberError = rb_define_class("FiberError", rb_eStandardError);
+
     fiber_pool_initialize(&shared_fiber_pool, stack_size, FIBER_POOL_INITIAL_SIZE, vm_stack_size);
 
     fiber_initialize_keywords[0] = rb_intern_const("blocking");
@@ -3568,7 +3576,6 @@ Init_Cont(void)
 
     rb_cFiber = rb_define_class("Fiber", rb_cObject);
     rb_define_alloc_func(rb_cFiber, fiber_alloc);
-    rb_eFiberError = rb_define_class("FiberError", rb_eStandardError);
     rb_define_singleton_method(rb_cFiber, "yield", rb_fiber_s_yield, -1);
     rb_define_singleton_method(rb_cFiber, "current", rb_fiber_s_current, 0);
     rb_define_singleton_method(rb_cFiber, "blocking", rb_fiber_blocking, 0);

@@ -25,6 +25,7 @@ static void dln_loaderror(const char *format, ...);
 #endif
 #include "dln.h"
 #include "internal.h"
+#include "win32/chicago.h"
 #include "internal/box.h"
 #include "internal/compilers.h"
 

@@ -1,5 +1,6 @@
 #include "prism.h"
 #include "ruby/version.h"
+#include "win32/chicago.h"
 
 /**
  * This compiler defines its own concept of the location of a node. We do this

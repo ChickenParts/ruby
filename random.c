@@ -561,7 +561,7 @@ fill_random_bytes_lib(void *buf, size_t size)
     arc4random_buf(buf, size);
     return 0;
 }
-#elif defined(_WIN32)
+#elif defined(_WIN32) && !defined(RUBY_CHICAGO_BOOTSTRAP)
 
 #ifndef DWORD_MAX
 # define DWORD_MAX (~(DWORD)0UL)

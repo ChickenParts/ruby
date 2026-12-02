@@ -24,6 +24,9 @@ TryEnterCriticalSection(IN OUT LPCRITICAL_SECTION lpCriticalSection);
 struct rb_native_thread {
     HANDLE thread_id;
     HANDLE interrupt_event;
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    DWORD native_id;
+#endif
 };
 
 struct rb_thread_sched_item {

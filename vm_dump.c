@@ -1021,7 +1021,14 @@ dump_thread(void *arg)
     pOpenThread = (HANDLE (WINAPI *)(DWORD, BOOL, DWORD))GetProcAddress(GetModuleHandle("kernel32.dll"), "OpenThread");
     if (pSymInitialize && pSymCleanup && pStackWalk64 && pSymGetModuleBase64 &&
         pSymFromAddr && pSymGetLineFromAddr64 && pOpenThread) {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+        DWORD (WINAPI *set_options)(DWORD);
+        set_options = (DWORD (WINAPI *)(DWORD))GetProcAddress(dbghelp, "SymSetOptions");
+        if (set_options) set_options(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS |
+                                     SYMOPT_DEBUG | SYMOPT_LOAD_LINES);
+#else
         SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS | SYMOPT_DEBUG | SYMOPT_LOAD_LINES);
+#endif
         ph = GetCurrentProcess();
         pSymInitialize(ph, NULL, TRUE);
         th = pOpenThread(THREAD_SUSPEND_RESUME|THREAD_GET_CONTEXT, FALSE, tid);

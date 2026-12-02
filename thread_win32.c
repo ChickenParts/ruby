@@ -198,6 +198,9 @@ Init_native_thread(rb_thread_t *main_th)
 
     ruby_thread_set_native(main_th);
     main_th->nt->interrupt_event = CreateEvent(0, TRUE, FALSE, 0);
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    main_th->nt->native_id = GetCurrentThreadId();
+#endif
 
     DuplicateHandle(GetCurrentProcess(),
                     GetCurrentThread(),
@@ -605,7 +608,13 @@ native_thread_init_stack(rb_thread_t *th, void *local_in_parent_frame)
      * that does not span the whole stack when the interpreter is
      * initialized deep in the stack, which makes stack_check() misfire.
      * [Bug #11438] */
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    /* The i386 Win32 TIB carries StackBase and StackLimit directly. */
+    __asm__ volatile("movl %%fs:0x8, %0; movl %%fs:0x4, %1"
+                     : "=r"(low), "=r"(high));
+#else
     GetCurrentThreadStackLimits(&low, &high);
+#endif
     size = high - low;
     space = size / 5;
     if (space > 1024*1024) space = 1024*1024;
@@ -664,7 +673,12 @@ native_thread_create(rb_thread_t *th)
     // setup nt
     const size_t stack_size = th->vm->default_params.thread_machine_stack_size;
     th->nt = ZALLOC(struct rb_native_thread);
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    th->nt->thread_id = CreateThread(0, stack_size, thread_start_func_1, th,
+                                     CREATE_SUSPENDED, &th->nt->native_id);
+#else
     th->nt->thread_id = w32_create_thread(stack_size, thread_start_func_1, th);
+#endif
 
     // setup vm stack
     size_t vm_stack_word_size = th->vm->default_params.thread_vm_stack_size / sizeof(VALUE);
@@ -870,9 +884,13 @@ native_set_thread_name(rb_thread_t *th)
 static VALUE
 native_thread_native_thread_id(rb_thread_t *th)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    return ULONG2NUM(th->nt->native_id);
+#else
     DWORD tid = GetThreadId(th->nt->thread_id);
     if (tid == 0) rb_sys_fail("GetThreadId");
     return ULONG2NUM(tid);
+#endif
 }
 #define USE_NATIVE_THREAD_NATIVE_THREAD_ID 1
 

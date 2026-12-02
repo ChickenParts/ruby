@@ -187,6 +187,11 @@ ruby_strtoul(const char *str, char **endptr, int base)
     }
 }
 
+/* Use the bundled context-aware sort with the legacy MSVCRT. */
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+# undef HAVE_QSORT_S
+#endif
+
 #if !defined HAVE_GNU_QSORT_R
 #include <sys/types.h>
 #include <stdint.h>

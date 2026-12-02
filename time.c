@@ -718,6 +718,13 @@ static struct {
 static char *
 get_tzname(int dst)
 {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    /* The Win95 CRT exports the timezone names and daylight flag via
+     * its data accessors, without Vista's dynamic timezone key. */
+    extern char **__cdecl __p__tzname(void);
+    extern int *__cdecl __p__daylight(void);
+    return __p__tzname()[*__p__daylight() && dst];
+#else
     if (w32_tz.use_tzkey) {
         if (w32_tz.name[0]) {
             return w32_tz.name;
@@ -743,6 +750,7 @@ get_tzname(int dst)
         }
     }
     return _tzname[_daylight && dst];
+#endif
 }
 #endif
 

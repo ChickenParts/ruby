@@ -50,6 +50,9 @@
 #include <crtdbg.h>
 #include <rtcapi.h>
 #endif
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+# define GetSystemTimePreciseAsFileTime GetSystemTimeAsFileTime
+#endif
 #ifdef __MINGW32__
 #include <mswsock.h>
 #endif
@@ -613,12 +616,14 @@ init_env(void)
 
 static void init_stdhandle(void);
 
+#ifndef RUBY_CHICAGO_BOOTSTRAP
 /* License: Ruby's */
 static void
 invalid_parameter(const wchar_t *expr, const wchar_t *func, const wchar_t *file, unsigned int line, uintptr_t dummy)
 {
     // nothing to do
 }
+#endif
 
 int ruby_w32_rtc_error;
 
@@ -850,7 +855,9 @@ void
 rb_w32_sysinit(int *argc, char ***argv)
 {
     _CrtSetReportMode(_CRT_ASSERT, 0);
+#ifndef RUBY_CHICAGO_BOOTSTRAP
     _set_invalid_parameter_handler(invalid_parameter);
+#endif
     _RTC_SetErrorFunc(rtc_error_handler);
     set_pioinfo_extra();
     SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);

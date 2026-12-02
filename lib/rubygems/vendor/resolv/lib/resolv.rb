@@ -3,7 +3,6 @@
 require 'socket'
 require_relative '../../../vendored_timeout'
 require 'io/wait'
-require_relative '../../../vendored_securerandom'
 require 'rbconfig'
 
 # Gem::Resolv is a thread-aware DNS resolver library written in Ruby.  Gem::Resolv can
@@ -630,6 +629,7 @@ class Gem::Resolv
     end
 
     def self.random(arg) # :nodoc:
+      require_relative '../../../vendored_securerandom'
       begin
         Gem::SecureRandom.random_number(arg)
       rescue NotImplementedError

@@ -613,10 +613,10 @@ class Socket < BasicSocket
   CONNECTION_ATTEMPT_DELAY = 0.25
   private_constant :CONNECTION_ATTEMPT_DELAY
 
-  ADDRESS_FAMILIES = {
-    ipv6: Socket::AF_INET6,
-    ipv4: Socket::AF_INET
-  }.freeze
+  ADDRESS_FAMILIES = {}
+  ADDRESS_FAMILIES[:ipv6] = Socket::AF_INET6 if defined?(Socket::AF_INET6)
+  ADDRESS_FAMILIES[:ipv4] = Socket::AF_INET
+  ADDRESS_FAMILIES.freeze
   private_constant :ADDRESS_FAMILIES
 
   HOSTNAME_RESOLUTION_QUEUE_UPDATED = 0

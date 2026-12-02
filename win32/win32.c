@@ -687,6 +687,13 @@ static CRITICAL_SECTION select_mutex;
 
 static CRITICAL_SECTION socklist_mutex;
 static st_table *socklist = NULL;
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+typedef struct {
+    SOCKET socket;
+    int flags;
+    unsigned refs;
+} chicago_socket_t;
+#endif
 
 static CRITICAL_SECTION conlist_mutex;
 static st_table *conlist = NULL;
@@ -766,12 +773,25 @@ exit_handler(void)
 #endif
 }
 
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+static int
+free_chicago_socket(st_data_t key, st_data_t value, st_data_t arg)
+{
+    chicago_socket_t *entry = (chicago_socket_t *)value;
+    if (--entry->refs == 0) free(entry);
+    return ST_CONTINUE;
+}
+#endif
+
 /* License: Ruby's */
 static void
 vm_exit_handler(ruby_vm_t *vm)
 {
     EnterCriticalSection(&socklist_mutex);
     if (socklist) {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+        st_foreach(socklist, free_chicago_socket, 0);
+#endif
         st_free_table(socklist);
         socklist = NULL;
     }
@@ -834,6 +854,83 @@ StartSockets(void)
 #define GET_FAMILY(v)		((int)(((v)>>4)&0xFFFF))
 #define GET_FLAGS(v)		((int)((v)&0xFFFF))
 
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+static int
+chicago_open_socket(SOCKET socket, int flags)
+{
+    chicago_socket_t *entry = malloc(sizeof(*entry));
+    if (!entry) {
+        errno = ENOMEM;
+        return -1;
+    }
+    int fd = _open("NUL", O_RDWR | O_BINARY | O_NOINHERIT);
+    if (fd < 0) {
+        free(entry);
+        return -1;
+    }
+
+    /* Winsock returns a provider socket ID. Reserve a CRT descriptor and
+     * use its NUL handle to keep Ruby's mixed file/socket fd sets unique. */
+    *entry = (chicago_socket_t){socket, flags, 1};
+    thread_exclusive(socklist) {
+        if (!socklist) {
+            socklist = st_init_numtable();
+            install_vm_exit_handler();
+        }
+        st_insert(socklist, (st_data_t)TO_SOCKET(fd), (st_data_t)entry);
+    }
+    return fd;
+}
+
+static SOCKET
+chicago_socket_handle(SOCKET handle)
+{
+    SOCKET socket = INVALID_SOCKET;
+    st_data_t data;
+    thread_exclusive(socklist) {
+        if (socklist && st_lookup(socklist, (st_data_t)handle, &data))
+            socket = ((chicago_socket_t *)data)->socket;
+    }
+    return socket;
+}
+
+static void
+chicago_dup_socket(SOCKET old_handle, SOCKET new_handle)
+{
+    st_data_t data;
+    thread_exclusive(socklist) {
+        if (socklist && st_lookup(socklist, (st_data_t)old_handle, &data)) {
+            ((chicago_socket_t *)data)->refs++;
+            st_insert(socklist, (st_data_t)new_handle, data);
+        }
+    }
+}
+
+static int
+chicago_close_socket(SOCKET handle)
+{
+    SOCKET socket = INVALID_SOCKET;
+    st_data_t key = (st_data_t)handle, data;
+    thread_exclusive(socklist) {
+        if (socklist && st_delete(socklist, &key, &data)) {
+            chicago_socket_t *entry = (chicago_socket_t *)data;
+            if (--entry->refs == 0) {
+                socket = entry->socket;
+                free(entry);
+            }
+        }
+    }
+    if (socket != INVALID_SOCKET && closesocket(socket) == SOCKET_ERROR) {
+        errno = map_errno(WSAGetLastError());
+        return -1;
+    }
+    return 0;
+}
+# define WINSOCK_HANDLE(handle) chicago_socket_handle(handle)
+#else
+# define WINSOCK_HANDLE(handle) (handle)
+#endif
+
 /* License: Ruby's */
 static inline int
 socklist_insert(SOCKET sock, int flag)
@@ -845,7 +942,13 @@ socklist_insert(SOCKET sock, int flag)
             socklist = st_init_numtable();
             install_vm_exit_handler();
         }
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+        st_data_t data;
+        ret = st_lookup(socklist, (st_data_t)sock, &data);
+        if (ret) ((chicago_socket_t *)data)->flags = flag;
+#else
         ret = st_insert(socklist, (st_data_t)sock, (st_data_t)flag);
+#endif
     }
 
     return ret;
@@ -862,12 +965,17 @@ socklist_lookup(SOCKET sock, int *flagp)
         if (!socklist) continue;
         ret = st_lookup(socklist, (st_data_t)sock, &data);
         if (ret && flagp)
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+            *flagp = ((chicago_socket_t *)data)->flags;
+#else
             *flagp = (int)data;
+#endif
     }
 
     return ret;
 }
 
+#ifndef RUBY_CHICAGO_BOOTSTRAP
 /* License: Ruby's */
 static inline int
 socklist_delete(SOCKET *sockp, int *flagp)
@@ -891,6 +999,8 @@ socklist_delete(SOCKET *sockp, int *flagp)
 
     return ret;
 }
+
+#endif
 
 # ifdef __MINGW32__
 #  define _CrtSetReportMode(type,mode) ((void)0)
@@ -3220,6 +3330,49 @@ is_invalid_handle(SOCKET sock)
     return (HANDLE)sock == INVALID_HANDLE_VALUE;
 }
 
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+static int
+chicago_select(int nfds, fd_set *rd, fd_set *wr, fd_set *ex, struct timeval *timeout)
+{
+    fd_set *sets[] = {rd, wr, ex};
+    fd_set translated[3];
+    for (unsigned n = 0; n < numberof(sets); ++n) {
+        fd_set *set = sets[n];
+        if (!set) continue;
+        /* The Chicago Winsock provider accepts 64 descriptors per set. */
+        if (set->fd_count > FD_SETSIZE) {
+            WSASetLastError(WSAEINVAL);
+            return SOCKET_ERROR;
+        }
+        translated[n].fd_count = 0;
+        for (unsigned i = 0; i < set->fd_count; ++i) {
+            SOCKET socket = WINSOCK_HANDLE(set->fd_array[i]);
+            if (!__WSAFDIsSet(socket, &translated[n]))
+                translated[n].fd_array[translated[n].fd_count++] = socket;
+        }
+    }
+    int ret = select(nfds, rd ? &translated[0] : NULL,
+                     wr ? &translated[1] : NULL,
+                     ex ? &translated[2] : NULL, timeout);
+    if (ret == SOCKET_ERROR) return ret;
+
+    ret = 0;
+    for (unsigned n = 0; n < numberof(sets); ++n) {
+        fd_set *set = sets[n];
+        if (!set) continue;
+        unsigned ready = 0;
+        for (unsigned i = 0; i < set->fd_count; ++i) {
+            SOCKET handle = set->fd_array[i];
+            if (__WSAFDIsSet(WINSOCK_HANDLE(handle), &translated[n]))
+                set->fd_array[ready++] = handle;
+        }
+        set->fd_count = ready;
+        ret += ready;
+    }
+    return ret;
+}
+#endif
+
 /* License: Artistic or GPL */
 static int
 do_select(int nfds, fd_set *rd, fd_set *wr, fd_set *ex,
@@ -3236,7 +3389,11 @@ do_select(int nfds, fd_set *rd, fd_set *wr, fd_set *ex,
     else {
         RUBY_CRITICAL {
             thread_exclusive(select) {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+                r = chicago_select(nfds, rd, wr, ex, timeout);
+#else
                 r = select(nfds, rd, wr, ex, timeout);
+#endif
             }
             if (r == SOCKET_ERROR) {
                 errno = map_errno(WSAGetLastError());
@@ -3460,14 +3617,19 @@ rb_w32_accept(int s, struct sockaddr *addr, int *addrlen)
     int fd;
 
     RUBY_CRITICAL {
-        r = accept(TO_SOCKET(s), addr, addrlen);
+        r = accept(WINSOCK_HANDLE(TO_SOCKET(s)), addr, addrlen);
         if (r != INVALID_SOCKET) {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+            fd = chicago_open_socket(r, 0);
+            if (fd < 0) closesocket(r);
+#else
             SetHandleInformation((HANDLE)r, HANDLE_FLAG_INHERIT, 0);
             fd = rb_w32_open_osfhandle((intptr_t)r, O_RDWR|O_BINARY|O_NOINHERIT);
             if (fd != -1)
                 socklist_insert(r, 0);
             else
                 closesocket(r);
+#endif
         }
         else {
             errno = map_errno(WSAGetLastError());
@@ -3486,7 +3648,7 @@ rb_w32_bind(int s, const struct sockaddr *addr, int addrlen)
     int r;
 
     RUBY_CRITICAL {
-        r = bind(TO_SOCKET(s), addr, addrlen);
+        r = bind(WINSOCK_HANDLE(TO_SOCKET(s)), addr, addrlen);
         if (r == SOCKET_ERROR)
             errno = map_errno(WSAGetLastError());
     }
@@ -3501,7 +3663,7 @@ rb_w32_connect(int s, const struct sockaddr *addr, int addrlen)
 {
     int r;
     RUBY_CRITICAL {
-        r = connect(TO_SOCKET(s), addr, addrlen);
+        r = connect(WINSOCK_HANDLE(TO_SOCKET(s)), addr, addrlen);
         if (r == SOCKET_ERROR) {
             int err = WSAGetLastError();
             if (err != WSAEWOULDBLOCK)
@@ -3522,7 +3684,7 @@ rb_w32_getpeername(int s, struct sockaddr *addr, int *addrlen)
 {
     int r;
     RUBY_CRITICAL {
-        r = getpeername(TO_SOCKET(s), addr, addrlen);
+        r = getpeername(WINSOCK_HANDLE(TO_SOCKET(s)), addr, addrlen);
         if (r == SOCKET_ERROR)
             errno = map_errno(WSAGetLastError());
     }
@@ -3539,7 +3701,7 @@ rb_w32_getsockname(int fd, struct sockaddr *addr, int *addrlen)
     int r;
     RUBY_CRITICAL {
         sock = TO_SOCKET(fd);
-        r = getsockname(sock, addr, addrlen);
+        r = getsockname(WINSOCK_HANDLE(sock), addr, addrlen);
         if (r == SOCKET_ERROR) {
             DWORD wsaerror = WSAGetLastError();
             if (wsaerror == WSAEINVAL) {
@@ -3567,7 +3729,7 @@ rb_w32_getsockopt(int s, int level, int optname, char *optval, int *optlen)
 {
     int r;
     RUBY_CRITICAL {
-        r = getsockopt(TO_SOCKET(s), level, optname, optval, optlen);
+        r = getsockopt(WINSOCK_HANDLE(TO_SOCKET(s)), level, optname, optval, optlen);
         if (r == SOCKET_ERROR)
             errno = map_errno(WSAGetLastError());
     }
@@ -3582,7 +3744,7 @@ rb_w32_ioctlsocket(int s, long cmd, u_long *argp)
 {
     int r;
     RUBY_CRITICAL {
-        r = ioctlsocket(TO_SOCKET(s), cmd, argp);
+        r = ioctlsocket(WINSOCK_HANDLE(TO_SOCKET(s)), cmd, argp);
         if (r == SOCKET_ERROR)
             errno = map_errno(WSAGetLastError());
     }
@@ -3597,7 +3759,7 @@ rb_w32_listen(int s, int backlog)
 {
     int r;
     RUBY_CRITICAL {
-        r = listen(TO_SOCKET(s), backlog);
+        r = listen(WINSOCK_HANDLE(TO_SOCKET(s)), backlog);
         if (r == SOCKET_ERROR)
             errno = map_errno(WSAGetLastError());
     }
@@ -3681,6 +3843,7 @@ overlapped_socket_io(BOOL input, int fd, char *buf, int len, int flags,
 
     s = TO_SOCKET(fd);
     socklist_lookup(s, &mode);
+    s = WINSOCK_HANDLE(s);
     if (GET_FLAGS(mode) & O_NONBLOCK) {
         RUBY_CRITICAL {
             if (input) {
@@ -3817,6 +3980,8 @@ recvmsg(int fd, struct msghdr *msg, int flags)
     int ret;
 
     s = TO_SOCKET(fd);
+    socklist_lookup(s, &mode);
+    s = WINSOCK_HANDLE(s);
 
     if (!pWSARecvMsg) {
         static const GUID guid = WSAID_WSARECVMSG;
@@ -3828,7 +3993,6 @@ recvmsg(int fd, struct msghdr *msg, int flags)
     msghdr_to_wsamsg(msg, &wsamsg);
     wsamsg.dwFlags |= flags;
 
-    socklist_lookup(s, &mode);
     if (GET_FLAGS(mode) & O_NONBLOCK) {
         RUBY_CRITICAL {
             if ((ret = pWSARecvMsg(s, &wsamsg, &len, NULL, NULL)) == SOCKET_ERROR) {
@@ -3872,6 +4036,8 @@ sendmsg(int fd, const struct msghdr *msg, int flags)
     int ret;
 
     s = TO_SOCKET(fd);
+    socklist_lookup(s, &mode);
+    s = WINSOCK_HANDLE(s);
 
     if (!pWSASendMsg) {
         static const GUID guid = WSAID_WSASENDMSG;
@@ -3882,7 +4048,6 @@ sendmsg(int fd, const struct msghdr *msg, int flags)
 
     msghdr_to_wsamsg(msg, &wsamsg);
 
-    socklist_lookup(s, &mode);
     if (GET_FLAGS(mode) & O_NONBLOCK) {
         RUBY_CRITICAL {
             if ((ret = pWSASendMsg(s, &wsamsg, flags, &len, NULL, NULL)) == SOCKET_ERROR) {
@@ -3914,7 +4079,7 @@ rb_w32_setsockopt(int s, int level, int optname, const char *optval, int optlen)
 {
     int r;
     RUBY_CRITICAL {
-        r = setsockopt(TO_SOCKET(s), level, optname, optval, optlen);
+        r = setsockopt(WINSOCK_HANDLE(TO_SOCKET(s)), level, optname, optval, optlen);
         if (r == SOCKET_ERROR)
             errno = map_errno(WSAGetLastError());
     }
@@ -3929,7 +4094,7 @@ rb_w32_shutdown(int s, int how)
 {
     int r;
     RUBY_CRITICAL {
-        r = shutdown(TO_SOCKET(s), how);
+        r = shutdown(WINSOCK_HANDLE(TO_SOCKET(s)), how);
         if (r == SOCKET_ERROR)
             errno = map_errno(WSAGetLastError());
     }
@@ -3941,10 +4106,7 @@ static SOCKET
 open_ifs_socket(int af, int type, int protocol)
 {
 #ifdef RUBY_CHICAGO_BOOTSTRAP
-    SOCKET out = WSASocket(af, type, protocol, NULL, 0, WSA_FLAG_OVERLAPPED);
-    if (out != INVALID_SOCKET)
-        SetHandleInformation((HANDLE)out, HANDLE_FLAG_INHERIT, 0);
-    return out;
+    return WSASocket(af, type, protocol, NULL, 0, WSA_FLAG_OVERLAPPED);
 #else
     unsigned long proto_buffers_len = 0;
     int error_code;
@@ -4009,11 +4171,16 @@ rb_w32_socket(int af, int type, int protocol)
             fd = -1;
         }
         else {
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+            fd = chicago_open_socket(s, MAKE_SOCKDATA(af, 0));
+            if (fd < 0) closesocket(s);
+#else
             fd = rb_w32_open_osfhandle(s, O_RDWR|O_BINARY|O_NOINHERIT);
             if (fd != -1)
                 socklist_insert(s, MAKE_SOCKDATA(af, 0));
             else
                 closesocket(s);
+#endif
         }
     }
     return fd;
@@ -4286,7 +4453,9 @@ socketpair_internal(int af, int type, int protocol, SOCKET *sv)
             r = accept(svr, addr, &len);
             if (r == INVALID_SOCKET)
                 break;
+#ifndef RUBY_CHICAGO_BOOTSTRAP
             SetHandleInformation((HANDLE)r, HANDLE_FLAG_INHERIT, 0);
+#endif
 
             ret = 0;
         } while (0);
@@ -4321,20 +4490,30 @@ socketpair(int af, int type, int protocol, int *sv)
 
     if (socketpair_internal(af, type, protocol, pair) < 0)
         return -1;
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    sv[0] = chicago_open_socket(pair[0], MAKE_SOCKDATA(af, 0));
+#else
     sv[0] = rb_w32_open_osfhandle(pair[0], O_RDWR|O_BINARY|O_NOINHERIT);
+#endif
     if (sv[0] == -1) {
         closesocket(pair[0]);
         closesocket(pair[1]);
         return -1;
     }
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    sv[1] = chicago_open_socket(pair[1], MAKE_SOCKDATA(af, 0));
+#else
     sv[1] = rb_w32_open_osfhandle(pair[1], O_RDWR|O_BINARY|O_NOINHERIT);
+#endif
     if (sv[1] == -1) {
         rb_w32_close(sv[0]);
         closesocket(pair[1]);
         return -1;
     }
+#ifndef RUBY_CHICAGO_BOOTSTRAP
     socklist_insert(pair[0], MAKE_SOCKDATA(af, 0));
     socklist_insert(pair[1], MAKE_SOCKDATA(af, 0));
+#endif
 
     return 0;
 }
@@ -4524,7 +4703,7 @@ setfl(SOCKET sock, int arg)
         ioctlArg = 0;
     }
     RUBY_CRITICAL {
-        ret = ioctlsocket(sock, FIONBIO, &ioctlArg);
+        ret = ioctlsocket(WINSOCK_HANDLE(sock), FIONBIO, &ioctlArg);
         if (ret == 0)
             socklist_insert(sock, MAKE_SOCKDATA(af, flag));
         else
@@ -4616,6 +4795,10 @@ fcntl(int fd, int cmd, ...)
         /* F_DUPFD creates an inheritable descriptor and F_DUPFD_CLOEXEC
          * creates a noninheritable one, regardless of the source flag.
          * Win95 cannot query inheritance with GetHandleInformation. */
+        if (cmd == F_DUPFD && is_socket(TO_SOCKET(fd))) {
+            errno = ENOTSUP;
+            return -1;
+        }
         flag = (cmd == F_DUPFD_CLOEXEC) ? FNOINHERIT : 0;
 #else
         flag = _osfile(fd);
@@ -4638,11 +4821,18 @@ fcntl(int fd, int cmd, ...)
             flag &= ~FNOINHERIT;
         if ((ret = dupfd(hDup, flag, arg)) == -1)
             CloseHandle(hDup);
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+        else
+            chicago_dup_socket(TO_SOCKET(fd), TO_SOCKET(ret));
+#endif
         return ret;
       }
       case F_GETFD: {
         SIGNED_VALUE h = _get_osfhandle(fd);
         if (h == -1) return -1;
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+        if (is_socket((SOCKET)h)) return FD_CLOEXEC;
+#endif
         if (!GetHandleInformation((HANDLE)h, &flag)) {
             errno = map_errno(GetLastError());
             return -1;
@@ -4655,6 +4845,13 @@ fcntl(int fd, int cmd, ...)
         va_start(va, cmd);
         arg = va_arg(va, int);
         va_end(va);
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+        if (is_socket((SOCKET)h)) {
+            if (arg & FD_CLOEXEC) return 0;
+            errno = ENOTSUP;
+            return -1;
+        }
+#endif
         if (!SetHandleInformation((HANDLE)h, HANDLE_FLAG_INHERIT,
                                   (arg & FD_CLOEXEC) ? 0 : HANDLE_FLAG_INHERIT)) {
             errno = map_errno(GetLastError());
@@ -6622,6 +6819,12 @@ rb_w32_dup2(int oldfd, int newfd)
     int ret;
 
     if (oldfd == newfd) return newfd;
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    if (is_socket(TO_SOCKET(oldfd)) || is_socket(TO_SOCKET(newfd))) {
+        errno = ENOTSUP;
+        return -1;
+    }
+#endif
     ret = dup2(oldfd, newfd);
     if (ret < 0) return ret;
     set_new_std_fd(newfd);
@@ -6887,7 +7090,11 @@ int
 rb_w32_fclose(FILE *fp)
 {
 #ifdef RUBY_CHICAGO_BOOTSTRAP
-    return fclose(fp);
+    int result = chicago_close_socket(TO_SOCKET(fileno(fp)));
+    int error = errno;
+    int closed = fclose(fp);
+    if (result < 0) errno = error;
+    return result < 0 ? result : closed;
 #else
     int fd = fileno(fp);
     SOCKET sock = TO_SOCKET(fd);
@@ -7418,7 +7625,11 @@ int
 rb_w32_close(int fd)
 {
 #ifdef RUBY_CHICAGO_BOOTSTRAP
-    return _close(fd);
+    int result = chicago_close_socket(TO_SOCKET(fd));
+    int error = errno;
+    int closed = _close(fd);
+    if (result < 0) errno = error;
+    return result < 0 ? result : closed;
 #else
     SOCKET sock = TO_SOCKET(fd);
     int save_errno = errno;
@@ -7445,6 +7656,13 @@ static ssize_t
 chicago_fd_io(int fd, void *buffer, size_t size, const rb_off_t *offset, bool write)
 {
     if (size > INT_MAX) size = INT_MAX;
+    if (is_socket(TO_SOCKET(fd))) {
+        if (offset) {
+            errno = ESPIPE;
+            return -1;
+        }
+        return write ? rb_w32_send(fd, buffer, size, 0) : rb_w32_recv(fd, buffer, size, 0);
+    }
     bool disk = GetFileType((HANDLE)_get_osfhandle(fd)) == FILE_TYPE_DISK;
     if (offset && (!disk || *offset < 0 || *offset > LONG_MAX)) {
         errno = !disk ? ESPIPE : *offset < 0 ? EINVAL : EOVERFLOW;
@@ -8393,6 +8611,7 @@ localtime_r(const time_t *tp, struct tm *rp)
 int
 rb_w32_wrap_io_handle(HANDLE h, int flags)
 {
+#ifndef RUBY_CHICAGO_BOOTSTRAP
     BOOL tmp;
     int len = sizeof(tmp);
     int r = getsockopt((SOCKET)h, SOL_SOCKET, SO_DEBUG, (char *)&tmp, &len);
@@ -8408,6 +8627,7 @@ rb_w32_wrap_io_handle(HANDLE h, int flags)
         errno = EINVAL;
         return -1;
     }
+#endif
     return rb_w32_open_osfhandle((intptr_t)h, flags);
 }
 

@@ -8,6 +8,7 @@ include objects.ninja
 include full/objects.ninja
 include full/ext.ninja
 include full/stdlib-ext.ninja
+include full/socket.ninja
 include full/dep-build.ninja
 
 rule imports
@@ -29,5 +30,10 @@ build math-diagnostic/libchicago-math386.a: subninja math-diagnostic/build.ninja
 build runtime-abi/alloc.obj runtime-abi/time_abi.obj runtime-abi/time_utc.obj: subninja runtime-abi/build.ninja runtime-abi/alloc.c runtime-abi/time_abi.c runtime-abi/time_utc.c
   dir = runtime-abi
   target = alloc.obj time_abi.obj time_utc.obj
+
+rule gem_fixture
+  command = ruby $in $out
+build full/SMOKE.GEM: gem_fixture full/build-smoke-gem.rb
+build offline-gem-fixture: phony full/SMOKE.GEM
 
 default full-package

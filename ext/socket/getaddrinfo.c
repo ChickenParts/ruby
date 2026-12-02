@@ -233,6 +233,7 @@ str_isnumber(const char *p)
 }
 
 #ifndef HAVE_INET_PTON
+#define inet_pton socket_inet_pton
 
 static int
 inet_pton(int af, const char *hostname, void *pton)

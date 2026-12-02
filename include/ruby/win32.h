@@ -610,7 +610,7 @@ extern char *rb_w32_strerror(int);
 #undef FD_ISSET
 #define FD_ISSET(f, s)		rb_w32_fdisset(f, s)
 
-#ifdef RUBY_EXPORT
+#if defined(RUBY_EXPORT) || defined(RUBY_WIN32_SOCKET_WRAPPERS)
 #undef inet_ntop
 #define inet_ntop(f,a,n,l)      rb_w32_inet_ntop(f,a,n,l)
 
@@ -687,7 +687,9 @@ extern char *rb_w32_strerror(int);
 
 #undef getservbyport
 #define getservbyport(p, pr)	rb_w32_getservbyport(p, pr)
+#endif
 
+#ifdef RUBY_EXPORT
 #undef get_osfhandle
 #define get_osfhandle(h)	rb_w32_get_osfhandle(h)
 

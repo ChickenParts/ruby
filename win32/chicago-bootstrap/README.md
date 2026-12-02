@@ -42,12 +42,21 @@ ninja -C "$BUILD" full-package native-extension
 Install `full/package/bin` and `full/package/LIB` as sibling directories
 on the guest. Install the matching IMAGEHLP.DLL in CHICAGO/SYSTEM.
 The package includes Monitor, StringIO, Digest/SHA2, zlib, Psych/libyaml,
-and Date. The Windows-1252 and UTF-16/32 encodings and transcoders are
-included.
+Date, Socket for IPv4, and IO/wait. The Windows-1252 and UTF-16/32
+encodings and transcoders are included.
 
 For guest checks, run `RUBY.EXE --version`, run `full/smoke.rb` beside
 `full/chiprobe.so`, and run `full/process.rb`. `full/gems.rb` checks the
-offline installation of a trusted fixture gem staged as `C:/SMOKE.GEM`
-with library `chicago_gem_smoke`. The command-line gem frontend still
-requires the native Socket extension. HTTPS and signed gem
-verification also require OpenSSL.
+offline installation of the fixture from `ninja offline-gem-fixture`, staged as `C:/SMOKE.GEM`
+with library `chicago_gem_smoke`. Run `full/gem-cli.rb` with the same
+fixture to exercise the offline command-line install.
+
+For Socket, put a `127.0.0.1 localhost` entry in the guest HOSTS file
+and run `full/socket-smoke.rb`. It checks IPv4 address resolution, TCP
+and UDP loopback, select, and duplicated socket descriptors. HTTPS
+and signed gem verification require OpenSSL. RubyGems' own DNS resolver
+requires system entropy or OpenSSL.
+
+Winsock accepts up to 64 sockets per select set. Interrupting a pending
+overlapped socket operation can wait for it to complete because the
+bootstrap provider exposes no cancellation API.

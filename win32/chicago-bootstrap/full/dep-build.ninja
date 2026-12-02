@@ -6,5 +6,5 @@ rule psych_ext
 build full/psych.so: psych_ext full/deps/psych.ninja full/libmsvcrt-ruby400.a full/ruby/config.h
 rule standard_package
   command = ruby full/package.rb && touch $out
-build full/package/.ready: standard_package full/RUBY.EXE full/MSVCRT-RUBY400.DLL full/psych.so full/monitor.so full/stringio.so full/digest.so full/sha2.so full/zlib.so full/date_core.so config/rbconfig.rb full/package.rb src/lib/rubygems/security.rb
+build full/package/.ready: standard_package full/RUBY.EXE full/MSVCRT-RUBY400.DLL full/psych.so full/monitor.so full/stringio.so full/digest.so full/sha2.so full/zlib.so full/date_core.so full/socket.so full/wait.so config/rbconfig.rb full/package.rb src/lib/rubygems/security.rb src/lib/rubygems/vendor/resolv/lib/resolv.rb src/ext/socket/lib/socket.rb
 build full-package: phony full/package/.ready

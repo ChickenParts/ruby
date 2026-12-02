@@ -157,6 +157,11 @@ struct addrinfo {
 #define freeaddrinfo freeaddrinfo__compat
 #endif
 
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+#undef gai_strerror
+#define gai_strerror gai_strerror__compat
+#endif
+
 extern int getaddrinfo __P((
         const char *hostname, const char *servname,
         const struct addrinfo *hints,

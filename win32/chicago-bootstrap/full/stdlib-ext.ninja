@@ -41,3 +41,10 @@ build full/date_core.so: stdlib_link fullobj/date-core.o fullobj/date-parse.o fu
   init = Init_date_core
   extra_link = /alternatename:_tzset=__tzset @ROOT@/inputs/libclang_rt.builtins-i386.a
   image_base = 0x12500000
+
+build fullobj/io-wait.o: stdlib_cc src/ext/io/wait/wait.c | full/ruby/config.h
+build full/wait.so: stdlib_link fullobj/io-wait.o | $ruby_core
+  init = Init_wait
+  # The compatibility extension imports Ruby for the Win32 loader ABI check.
+  extra_link = /include:__imp__rb_io_wait
+  image_base = 0x12700000

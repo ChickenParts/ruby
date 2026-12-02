@@ -1,0 +1,44 @@
+rule socket_constants
+  command = ruby $in -H full/constdefs.h -o full/constdefs.c
+build full/constdefs.h full/constdefs.c: socket_constants src/ext/socket/mkconstants.rb
+
+socket_cflags = -DRUBY_WIN32_SOCKET_WRAPPERS -DRUBY_EXTCONF_H='"socket-config.h"'
+build fullobj/socket-init.o: stdlib_cc src/ext/socket/init.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-constants.o: stdlib_cc src/ext/socket/constants.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-basicsocket.o: stdlib_cc src/ext/socket/basicsocket.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-socket.o: stdlib_cc src/ext/socket/socket.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-ipsocket.o: stdlib_cc src/ext/socket/ipsocket.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-tcpsocket.o: stdlib_cc src/ext/socket/tcpsocket.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-tcpserver.o: stdlib_cc src/ext/socket/tcpserver.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-sockssocket.o: stdlib_cc src/ext/socket/sockssocket.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-udpsocket.o: stdlib_cc src/ext/socket/udpsocket.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-unixsocket.o: stdlib_cc src/ext/socket/unixsocket.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-unixserver.o: stdlib_cc src/ext/socket/unixserver.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-option.o: stdlib_cc src/ext/socket/option.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-ancdata.o: stdlib_cc src/ext/socket/ancdata.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-raddrinfo.o: stdlib_cc src/ext/socket/raddrinfo.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-ifaddr.o: stdlib_cc src/ext/socket/ifaddr.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-getaddrinfo.o: stdlib_cc src/ext/socket/getaddrinfo.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+build fullobj/socket-getnameinfo.o: stdlib_cc src/ext/socket/getnameinfo.c | full/socket-config.h full/constdefs.h full/constdefs.c full/ruby/config.h
+  extra = $socket_cflags
+
+build full/socket.so: stdlib_link fullobj/socket-init.o fullobj/socket-constants.o fullobj/socket-basicsocket.o fullobj/socket-socket.o fullobj/socket-ipsocket.o fullobj/socket-tcpsocket.o fullobj/socket-tcpserver.o fullobj/socket-sockssocket.o fullobj/socket-udpsocket.o fullobj/socket-unixsocket.o fullobj/socket-unixserver.o fullobj/socket-option.o fullobj/socket-ancdata.o fullobj/socket-raddrinfo.o fullobj/socket-ifaddr.o fullobj/socket-getaddrinfo.o fullobj/socket-getnameinfo.o | $ruby_core WS2_32.lib
+  init = Init_socket
+  image_base = 0x12600000
+  extra_link = WS2_32.lib @ROOT@/inputs/libchicago-msvcrt.a @ROOT@/inputs/libllvmlibc.a @ROOT@/inputs/libclang_rt.builtins-i386.a @ROOT@/inputs/libchicago-clang-libc386.a @ROOT@/inputs/mingw-snprintf.obj @inputs/legacy-symbols.rsp @pinned-crt-aliases.rsp

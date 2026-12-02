@@ -1,0 +1,11 @@
+/* Chicago exposes Winsock 2 with IPv4 and the legacy name service. */
+#define GETADDRINFO_EMU 1
+#define HAVE_PROTOTYPES 1
+#define RUBY_CHICAGO_BOOTSTRAP 1
+#define HAVE_TYPE_STRUCT_ADDRINFO 1
+#define HAVE_TYPE_STRUCT_SOCKADDR_STORAGE 1
+#define HAVE_TYPE_STRUCT_IP_MREQ 1
+#define HAVE_TYPE_STRUCT_IPV6_MREQ 1
+#define HAVE_INET_NTOA 1
+#define HAVE_GETSERVBYPORT 1
+#define HAVE_GETHOSTNAME 1

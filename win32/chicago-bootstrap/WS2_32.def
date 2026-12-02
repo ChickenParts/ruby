@@ -19,6 +19,11 @@ EXPORTS
   gethostbyaddr@12
   gethostbyname@4
   gethostname@8
+  htons@4
+  inet_addr@4
+  inet_ntoa@4
+  ntohl@4
+  ntohs@4
   getpeername@12
   getprotobyname@4
   getprotobynumber@4

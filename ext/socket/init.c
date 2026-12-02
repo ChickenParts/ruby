@@ -45,7 +45,7 @@ rsock_raise_resolution_error(const char *reason, int error)
     if (error == EAI_SYSTEM && (e = errno) != 0)
         rb_syserr_fail(e, reason);
 #endif
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(GETADDRINFO_EMU)
     rb_encoding *enc = rb_default_internal_encoding();
     VALUE msg = rb_sprintf("%s: ", reason);
     if (!enc) enc = rb_default_internal_encoding();

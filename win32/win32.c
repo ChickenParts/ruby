@@ -1271,7 +1271,15 @@ static int
 CreateChild(struct ChildRecord *child, const WCHAR *cmd, const WCHAR *prog, HANDLE hInput, HANDLE hOutput, HANDLE hError, DWORD dwCreationFlags)
 {
     BOOL fRet;
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    STARTUPINFOA aStartupInfo;
+    char *acmd = NULL, *aprog = NULL;
+    HANDLE inherited[3] = {NULL, NULL, NULL};
+    HANDLE *standard[3];
+    int i;
+#else
     STARTUPINFOW aStartupInfo;
+#endif
     PROCESS_INFORMATION aProcessInformation;
     SECURITY_ATTRIBUTES sa;
 
@@ -1320,12 +1328,46 @@ CreateChild(struct ChildRecord *child, const WCHAR *cmd, const WCHAR *prog, HAND
         return FALSE;
     }
 
+#ifdef RUBY_CHICAGO_BOOTSTRAP
+    /* Duplicate the standard handles as inheritable without changing the parent. */
+    standard[0] = &aStartupInfo.hStdInput;
+    standard[1] = &aStartupInfo.hStdOutput;
+    standard[2] = &aStartupInfo.hStdError;
+    if ((cmd && !(acmd = rb_w32_wstr_to_mbstr(CP_ACP, cmd, -1, NULL))) ||
+        (prog && !(aprog = rb_w32_wstr_to_mbstr(CP_ACP, prog, -1, NULL)))) {
+        errno = E2BIG;
+        fRet = FALSE;
+        goto chicago_child_cleanup;
+    }
+    for (i = 0; i < 3; ++i) {
+        if (*standard[i] && *standard[i] != INVALID_HANDLE_VALUE) {
+            if (!DuplicateHandle(GetCurrentProcess(), *standard[i],
+                                 GetCurrentProcess(), &inherited[i], 0, TRUE,
+                                 DUPLICATE_SAME_ACCESS)) {
+                errno = map_errno(GetLastError());
+                fRet = FALSE;
+                goto chicago_child_cleanup;
+            }
+            *standard[i] = inherited[i];
+        }
+    }
+    RUBY_CRITICAL {
+        fRet = CreateProcessA(aprog, acmd, &sa, &sa, TRUE, dwCreationFlags,
+                              NULL, NULL, &aStartupInfo, &aProcessInformation);
+        if (!fRet) errno = map_errno(GetLastError());
+    }
+  chicago_child_cleanup:
+    for (i = 0; i < 3; ++i) if (inherited[i]) CloseHandle(inherited[i]);
+    free(aprog);
+    free(acmd);
+#else
     RUBY_CRITICAL {
         fRet = CreateProcessW(prog, (WCHAR *)cmd, &sa, &sa,
                               sa.bInheritHandle, dwCreationFlags, NULL, NULL,
                               &aStartupInfo, &aProcessInformation);
         errno = map_errno(GetLastError());
     }
+#endif
 
     if (!fRet) {
         child->pid = 0;		/* release the slot */
